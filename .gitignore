@@ -1,0 +1,7 @@
+# Phone photos stay on this laptop: they contain GPS locations
+*.HEIC
+*.heic
+
+# Made by the programs
+__pycache__/
+pictures/
