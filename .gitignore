@@ -1,4 +1,4 @@
-# Phone photos stay on this laptop: they contain GPS locations
+# Original phone photos stay on this laptop: they contain GPS locations. The .jpg copies do not
 *.HEIC
 *.heic
 
