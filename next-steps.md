@@ -1,79 +1,49 @@
-# Next steps: find the power or ground fault
+# Next steps
 
-Written on 2026-12-24, after the second USB test. None of these checks has been done yet.
+Written on 2026-12-24. The distance sensor and the camera both work. The program for the chip is in [smart_bin_program](smart_bin_program/README.md), and the [web app](web_app/README.md) shows and controls everything over USB.
 
-**Unplug USB and keep the batteries out before you touch any wire.** A swapped power wire can damage a part.
+**Unplug USB and keep the batteries out before you touch any wire.**
 
-## What the test showed
+## 1. Check the lens again in the bin
 
-| Part | Result |
-|---|---|
-| Resistors on D19 | Look connected |
-| Camera | Gets 3.3V, but does not answer |
-| Distance sensor | No echo |
-| Servos | Not tested yet |
-| Yellow motor, L298N, metal detector | Not connected yet |
+The lens is sharp now, but for the distance in the room. When the camera is in its place in the bin, put an item where it will lie and check:
 
-The neighbouring ESP32 pins were tried too, for the sensor's trigger and the camera's clock. Nothing answered there. That points to a power or ground wire, but it is **not confirmed**.
+```bash
+python3 smart_bin_program/test_parts.py focus
+```
 
-## Check these five places
+Open http://localhost:8765 and turn the lens slowly until the number is highest.
 
-Hold the ESP32 with the USB port at the bottom.
+## 2. Test the servos
 
-### 1. ESP32, side with VIN
+Plug in USB first, then put the batteries in. Start the [web app](web_app/README.md) and press the buttons under "Move the parts", one at a time. **Stop movement** is always at the top.
 
-- [ ] **VIN** (the last pin) goes to the **left + lane**
-- [ ] **GND** (next to VIN) goes to the **right − lane**
+Write down which side of the chute belongs to metal, paper and plastic, and which position opens the trapdoor. With that, the bin can sort by itself.
 
-These two are easy to swap, so start here.
+## 3. Connect and test the metal detector
 
-### 2. ESP32, other side
+```bash
+python3 smart_bin_program/test_parts.py metal
+```
 
-- [ ] **3V3** (the last pin) goes to the **right + lane**
-- [ ] **GND** (next to 3V3) goes to the **left − lane**
+## 4. Connect and test the L298N and the yellow motor
 
-### 3. Distance sensor
+```bash
+python3 smart_bin_program/test_parts.py motor
+```
 
-- [ ] **Red** (Vcc) goes to the **left + lane**
-- [ ] **White** (Gnd) goes to the **left − lane**
-- [ ] **Orange** (Trig) goes to the row under **55**
-- [ ] **Black** (Echo) goes to the row under **50**. It is not ground here
+## 5. Run everything together
 
-### 4. Camera
+```bash
+python3 smart_bin_program/test_parts.py together
+```
 
-- [ ] **3.3V** and **RET** go to the **right + lane**
-- [ ] **DGND** and **PWDN** go to the **right − lane**
-- [ ] **XLK** goes to **D4 on the ESP32**. The camera has its own D4, which is a different pin
+## 6. Connect the paper and plastic model
 
-### 5. Lanes
+Put it in `web_app/model.py`. The photos are 320 x 240, so check which size the model expects.
 
-- [ ] Every wire in a + or − lane is in the **upper half** of the board, above the gap in the printed lines
-- [ ] Every plug is pushed in fully
+## 7. Later: Wi-Fi
 
-To see only these wires, open [wiring-guide.html](wiring-guide.html) and press **ESP32**, **Distance sensor** or **Camera**.
+The web app works over USB for now. Only `web_app/chip.py` and the chip's program have to change for Wi-Fi. The app then also needs a password.
 
-## Then test again
-
-1. Put a book about 20 cm in front of the distance sensor.
-2. Plug in **USB only**. If anything gets hot or smells, unplug it straight away.
-3. Run this in the project folder:
-
-   ```bash
-   python3 all_parts/test_all.py distance camera bars photo
-   ```
-
-4. If both parts answer, put the batteries in and test the servos:
-
-   ```bash
-   python3 all_parts/test_all.py servos
-   ```
-
-If they still do not answer, take a photo from straight above. It should show the whole breadboard and both sides of the ESP32.
-
-## After that
-
-1. Connect and test the metal detector.
-2. Connect and test the L298N and the yellow motor.
-3. Run everything together: `python3 all_parts/test_all.py together`
-
-All measurements and sources are in [findings.md](findings.md).
+If a part stops answering, check its wires in [wiring-guide.html](wiring-guide.html). All measurements and sources are in [findings.md](findings.md).

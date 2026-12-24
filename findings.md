@@ -1,6 +1,6 @@
 # Smart bin: findings
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 How to read this file:
 
@@ -14,11 +14,13 @@ How to read this file:
 | Stage | State |
 |---|---|
 | 1. Distance sensor | **Working** since 2026-12-23. Details in section 2 |
-| 2. Camera | **Part 1 works:** the camera answers. Next is part 2, the picture wires. Details in section 6 |
+| 2. Camera | **Working** since 2026-12-24 with `smart_bin_program`. Photos are 320 x 240. Details in section 6 |
 | Metal detector | Assumed soldered (you asked for this). Not tested. Section 5 |
 | Servos, motor | Wired in the plan, not tested. Sections 4 and 8 |
 | Screen | Removed from the project by you |
-| Laptop model, web page | Not started |
+| Web app | **Working** over USB since 2026-12-24, in `web_app`. Live view 2.4 photos a second, a photo without compression takes 2.5 seconds |
+| Paper and plastic model | Not connected yet, goes into `web_app/model.py` |
+| Motor limit | The chip switches the motor off after 3.0 seconds by itself, measured on the empty pin D12 |
 
 **Your resistors are one 470Ω, one 1kΩ and one 10kΩ.** All three are used by the distance sensor, so later stages cannot count on a spare one.
 
@@ -72,6 +74,8 @@ So the cause is the wiring, not the new program: the wires are off the ESP32, or
 | Distance sensor | No echo, with the trigger on D5 or on 6 other pins |
 
 So the ESP32 ends of those signal wires are probably not just one pin off. Left to check: VIN and the GND beside it, the power wires of the sensor and camera, RET, PWDN and XLK. The cause is **not confirmed**.
+
+**Third run, 2026-12-24: distance sensor and camera both work.** The sensor answered after its wires were checked and USB was plugged in again. Which wire it was is not known. From now on the program is `smart_bin_program`, which replaces `all_parts` and the stage programs.
 
 ## 1. Power summary
 
@@ -131,6 +135,7 @@ A supply above 5.25V is not covered, so this sensor stays on USB power through V
 | Same, run 2 | 25 of 25 at 18.7 cm |
 | Same, run 3 | 25 of 25: 19 at 19.4 cm, 6 at 20.3 to 20.4 cm |
 | Your ruler | 18 cm from the board, about 20 cm from the round eyes. The eyes stick out, so these two may be swapped (**unconfirmed**) |
+| Book at 20 cm, 2026-12-24, with `smart_bin_program` | 19.7 cm in 5 of 5 tests, each the middle of 9 measurements |
 | Nothing placed in front on purpose | Some distances, and many Echo pulses of 47.4 ms (813 cm). One manual gives about 38 ms when no object is found [5]. The program shows "nothing in range" above 400 cm |
 
 So it always finds a book at 20 cm, to within about 2 cm. That is enough to notice an item.
@@ -264,6 +269,21 @@ The lens partly covers "D4" and "D6", so those two come from the order of the ot
 
 **Part 2, not done yet:** the eleven picture wires. The program `stage2_camera_picture` is loaded and `get_picture.py` saves the picture on the laptop. Without the wires it reports "no picture arrived", as it should. The first picture will be the camera's own colour bars, because the right colours are known in advance.
 
+**Solved on 2026-12-24: complete, clean photos**
+
+`smart_bin_program` reads the camera without the camera library. Measured: 80 of 80 photos of 320 x 240 complete over five restarts (before that 120 of 120 at 160 x 120), colour bars in the right order.
+
+| Problem | Cause | Now |
+|---|---|---|
+| Every picture was thrown away | The library asks for 478 rows, which gives 119 lines instead of 120 | 480 rows |
+| Slanted, speckled pictures | False ticks on PLK. Better after the camera wires were pushed in again, but the library's fast receiver still lost bytes | The ESP32 reads each byte slowly, in the middle of the clock tick, and checks that every line is complete |
+| Thin coloured outlines | The library clears bits 7 and 6 of register 32 | Kept at the factory value |
+| Dark | The library leaves the gamma curve off | On |
+| Grainy | At most 40 ms of light, with gain up to 128 times. OmniVision advises long exposure and low gain [26] | Up to 160 ms, gain at most 16 times. In the room: 127 ms and gain 1 |
+| Blurry | The lens was out of focus: small lights showed as large round discs | Turned by hand, with `test_parts.py focus` |
+| Jagged edges (aliasing) | Only 160 x 120 dots, the camera skipped dots while shrinking (register 72, bits 6 and 2), automatic sharpening, and a viewer that drew hard squares | 320 x 240, dots are averaged (72 = 99), no sharpening, smooth viewer |
+| Almost black at the slower clock | The camera chose the 60 Hz lamp filter itself. Its step is 13 rows at this clock, and the exposure does not climb from so small a step | Fixed 50 Hz filter, 16 rows. Recovers from the dark in about 4 seconds |
+
 ## 7. Screen
 
 Removed from the project on 2026-12-23.
@@ -309,3 +329,5 @@ Measured from your photo: MB-102, 63 rows, 830 holes. The printed numbers sit be
 23. [ProtoSupplies LM2596S board](https://protosupplies.com/product/lm2596s-adjustable-dc-dc-step-down-module/)
 24. [Varta AA data sheet, 2009](https://asset.conrad.com/media10/add/160267/c1/-/ml/000650908DS01/000650908DS01-ml.pdf)
 25. [Adafruit, if the servo misbehaves](https://learn.adafruit.com/adafruit-arduino-lesson-14-servo-motors/if-the-servo-misbehaves)
+26. [OmniVision OV7670 implementation guide 1.0](https://www.fdi.ucm.es/profesor/mendias/das/docs/OV7670app.pdf)
+27. [Linux ov7670 driver](https://github.com/torvalds/linux/blob/master/drivers/media/i2c/ov7670.c), for the reserved camera registers
