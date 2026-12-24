@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart recycle bin</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="wide">
+    <div>
+      <h1>Smart recycle bin</h1>
+      <p id="connection" role="status">Connecting</p>
+    </div>
+    <button type="button" id="stop">Stop movement</button>
+  </div>
+</header>
+<main class="wide">
+  <p id="notice" class="notice" role="alert" hidden></p>
+
+  <div class="columns">
+    <section aria-labelledby="camera-title">
+      <div class="title"><h2 id="camera-title">Camera</h2><button type="button" id="live" aria-pressed="false">Start live view</button></div>
+      <div class="view"><img id="view" alt="Live view of the camera" hidden><p id="view-text">The live view is off</p></div>
+      <div class="row"><button type="button" id="check" class="main">Take a photo and check it</button><span id="speed" class="muted"></span></div>
+    </section>
+
+    <section aria-labelledby="now-title">
+      <h2 id="now-title">Right now</h2>
+      <dl>
+        <div><dt>Distance</dt><dd id="distance">&ndash;</dd></div>
+        <div><dt>Metal</dt><dd id="metal">&ndash;</dd></div>
+      </dl>
+      <h2>Check items automatically</h2>
+      <label class="switch"><input type="checkbox" id="automatic"> Take a photo when an item arrives</label>
+      <label class="number">An item is here when something is closer than
+        <span><input type="number" id="item-distance" min="3" max="100" step="1" inputmode="numeric"> cm</span></label>
+      <p class="muted">This only takes a photo and decides what it is. It does not move anything yet.</p>
+    </section>
+  </div>
+
+  <section aria-labelledby="move-title">
+    <h2 id="move-title">Move the parts</h2>
+    <p class="muted">Needs the batteries. Keep your fingers away from the moving parts.</p>
+    <div class="moves" id="moves"></div>
+  </section>
+
+  <section class="item" aria-live="polite" aria-label="Latest item">
+    <div class="shot" id="shot"></div>
+    <div class="about" id="about"></div>
+  </section>
+
+  <section class="bins" id="bins" aria-label="Containers"></section>
+  <p class="muted" id="score"></p>
+</main>
+</body>
+</html>

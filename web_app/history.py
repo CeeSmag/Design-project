@@ -1,0 +1,84 @@
+"""Remembers the checked items, their photos and the settings, in the folder data."""
+import os
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+CONTAINERS = ("metal", "paper", "plastic")
+FOLDER = Path(os.environ.get("SMART_BIN_DATA", Path(__file__).resolve().parent / "data"))
+PHOTOS = FOLDER / "photos"
+DEFAULT_SETTINGS = {"automatic": 0, "item_distance": 15}
+
+PHOTOS.mkdir(parents=True, exist_ok=True)
+_lock = threading.RLock()
+_database = sqlite3.connect(FOLDER / "bin.db", check_same_thread=False)
+_database.row_factory = sqlite3.Row
+_database.executescript("""
+CREATE TABLE IF NOT EXISTS items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  time REAL NOT NULL,
+  source TEXT NOT NULL,   -- 'bin' when the bin noticed the item, 'button' when someone pressed the button
+  state TEXT NOT NULL,    -- 'checking', 'done' or 'failed'
+  container TEXT,         -- metal, paper or plastic
+  confidence REAL,        -- 0 to 1, empty for metal
+  label TEXT              -- what a person says it really was
+);
+CREATE TABLE IF NOT EXISTS emptied (container TEXT PRIMARY KEY, item INTEGER, time REAL);
+CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value REAL);
+UPDATE items SET state = 'failed' WHERE state = 'checking';
+""")
+
+
+def _run(sql, *values):
+    with _lock, _database:
+        return _database.execute(sql, values)
+
+
+def _rows(sql, *values):
+    with _lock:
+        return [dict(row) for row in _database.execute(sql, values)]
+
+
+def settings():
+    return {**DEFAULT_SETTINGS, **{row["name"]: row["value"] for row in _rows("SELECT * FROM settings")}}
+
+
+def save_setting(name, value):
+    _run("INSERT OR REPLACE INTO settings VALUES (?, ?)", name, value)
+
+
+def add_item(photo, source):
+    item = _run("INSERT INTO items (time, source, state) VALUES (?, ?, 'checking')", time.time(), source).lastrowid
+    photo.save(PHOTOS / f"{item}.png")
+    return item
+
+
+def finish_item(item, container, confidence):
+    _run("UPDATE items SET state = ?, container = ?, confidence = ? WHERE id = ?",
+         "done" if container else "failed", container, confidence, item)
+
+
+def label_item(item, container):
+    return _run("UPDATE items SET label = ? WHERE id = ?", container, item).rowcount == 1
+
+
+def empty_container(container):
+    newest = _rows("SELECT COALESCE(MAX(id), 0) id FROM items")[0]["id"]
+    _run("INSERT OR REPLACE INTO emptied VALUES (?, ?, ?)", container, newest, time.time())
+
+
+def summary():
+    containers = {}
+    for name in CONTAINERS:
+        last = _rows("SELECT item, time FROM emptied WHERE container = ?", name)
+        where = "source = 'bin' AND state = 'done' AND container = ? AND id > ?"
+        values = name, last[0]["item"] if last else 0
+        containers[name] = {
+            "count": _rows(f"SELECT COUNT(*) n FROM items WHERE {where}", *values)[0]["n"],
+            "emptied": last[0]["time"] if last else None,
+            "items": _rows(f"SELECT * FROM items WHERE {where} ORDER BY id DESC LIMIT 24", *values)}
+    checked = _rows('SELECT COUNT(*) total, COALESCE(SUM(label = container), 0) AS "right" FROM items '
+                    "WHERE label IS NOT NULL AND state = 'done' AND confidence IS NOT NULL")[0]
+    latest = _rows("SELECT * FROM items ORDER BY id DESC LIMIT 1")
+    return {"latest": latest[0] if latest else None, "containers": containers, "checked": checked}
