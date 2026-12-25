@@ -35,6 +35,14 @@ Stop the web app first, because only one program can use the USB cable at a time
 python3 smart_bin_program/test_parts.py distance camera bars photo
 ```
 
+To move one servo at a time, with the batteries in:
+
+```bash
+python3 smart_bin_program/test_parts.py servo1 servo2 servo3
+```
+
+The servo power must be set first, see [wiring-guide-with-battery.html](../wiring-guide-with-battery.html).
+
 ## Make the camera sharp
 
 Sharpness is set by turning the lens, not by the program. This shows a live view, about one photo every two seconds, with a number to watch:

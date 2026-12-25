@@ -3,6 +3,7 @@
 
   python3 test_parts.py distance camera bars photo    only the named parts
   python3 test_parts.py                               every part, one after another
+  python3 test_parts.py servo2                        only servo 2, to see which one it is (also servo1, servo3)
   python3 test_parts.py focus                         live camera view, to turn the lens sharp
 
 Parts: distance camera bars photo metal servos motor together
@@ -13,6 +14,7 @@ import fcntl, http.server, os, select, struct, sys, termios, time, zlib
 PORT = "/dev/ttyUSB0"
 PICTURE_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pictures")
 PARTS = ["distance", "camera", "bars", "photo", "metal", "servos", "motor", "together"]
+SINGLE_SERVOS = {"servo1": 1, "servo2": 2, "servo3": 3}
 FOCUS_PORT = 8765
 
 
@@ -117,6 +119,21 @@ def test_part(esp32, part):
     return result
 
 
+def test_single_servo(esp32, number):
+    """Move one servo with the words the web app uses, then switch its signal off."""
+    print(f"\n== servo{number}\n  LOOK only servo {number} should turn left, right, then to the middle", flush=True)
+    try:
+        for position in ("left", "right", "middle"):
+            esp32.send(f"servo {number} {position}")
+            while (line := esp32.read_line()) != "READY":
+                if line.endswith("Smart bin program"):
+                    sys.exit("The ESP32 restarted by itself while the servo moved. Check the power.")
+            time.sleep(0.9)
+    finally:
+        esp32.send("!")  # also after Ctrl+C, because a servo holds its position until it is stopped
+    return f"LOOK did only servo {number} move?"
+
+
 # ---------- focus ----------
 FOCUS_PAGE = """<!doctype html><meta charset="utf-8"><title>Camera focus</title>
 <style>body{font:18px system-ui;margin:24px;max-width:680px;background:#fff;color:#16202a}
@@ -179,13 +196,14 @@ def show_focus(esp32):
 
 def main():
     names = sys.argv[1:] or PARTS
-    if any(name not in PARTS + ["focus"] for name in names):
+    if any(name not in [*PARTS, *SINGLE_SERVOS, "focus"] for name in names):
         sys.exit(__doc__)
     esp32 = Esp32()
     esp32.restart()
     if "focus" in names:
         return show_focus(esp32)
-    report = [(name, test_part(esp32, name)) for name in names]
+    report = [(name, test_single_servo(esp32, SINGLE_SERVOS[name]) if name in SINGLE_SERVOS else test_part(esp32, name))
+              for name in names]
     print("\nREPORT")
     for name, result in report:
         print(f"  {name:9} {result}")
