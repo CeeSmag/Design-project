@@ -16,17 +16,29 @@ Open http://localhost:8765 and turn the lens slowly until the number is highest.
 
 ## 2. Test the servos
 
+All three servos work since 2026-12-25. Left to do: measure the LM2596. It was at 5.9V, so turn it down to 5.0V if that is not done yet.
+
+To test the servos again, one at a time, stop the web app first, then:
+
+```bash
+python3 smart_bin_program/test_parts.py servo1 servo2 servo3
+```
+
+Follow [wiring-guide-with-battery.html](wiring-guide-with-battery.html). **Set the LM2596 to 5.0V with a multimeter before the servos get power.** The two 18650 batteries give 7.4V, and a servo takes 6V at most.
+
 Plug in USB first, then put the batteries in. Start the [web app](web_app/README.md) and press the buttons under "Move the parts", one at a time. **Stop movement** is always at the top.
 
 Write down which side of the chute belongs to metal, paper and plastic, and which position opens the trapdoor. With that, the bin can sort by itself.
 
-## 3. Connect and test the metal detector
+## 3. The metal detector: not used
 
-```bash
-python3 smart_bin_program/test_parts.py metal
-```
+It reported metal all the time, also after the repairs ([findings.md](findings.md), section 5).
 
-## 4. Connect and test the L298N and the yellow motor
+## 4. The L298N and the yellow motor: done
+
+The motor turned both ways on 2026-12-25. Before the next use, look at the motor board: the **ENA** jumper must be on, and the **5V** jumper beside the three-screw terminal must be off.
+
+To test it again:
 
 ```bash
 python3 smart_bin_program/test_parts.py motor
@@ -46,4 +58,4 @@ Put it in `web_app/model.py`. The photos are 320 x 240, so check which size the 
 
 The web app works over USB for now. Only `web_app/chip.py` and the chip's program have to change for Wi-Fi. The app then also needs a password.
 
-If a part stops answering, check its wires in [wiring-guide.html](wiring-guide.html). All measurements and sources are in [findings.md](findings.md).
+If a part stops answering, check its wires in [wiring-guide-with-battery.html](wiring-guide-with-battery.html). All measurements and sources are in [findings.md](findings.md).

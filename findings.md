@@ -1,6 +1,6 @@
 # Smart bin: findings
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 How to read this file:
 
@@ -15,8 +15,9 @@ How to read this file:
 |---|---|
 | 1. Distance sensor | **Working** since 2026-12-23. Details in section 2 |
 | 2. Camera | **Working** since 2026-12-24 with `smart_bin_program`. Photos are 320 x 240. Details in section 6 |
-| Metal detector | Assumed soldered (you asked for this). Not tested. Section 5 |
-| Servos, motor | Wired in the plan, not tested. Sections 4 and 8 |
+| Metal detector | **Not used any more** since 2026-12-25. It reported metal all the time, also after the repairs. Section 5 |
+| Yellow motor | **Working** since 2026-12-25, both ways, from the batteries through the L298N. Section 8 |
+| Servos | All three **working** since 2026-12-25. The LM2596 was last measured at 5.9V and should be at 5.0V. New batteries since 2026-12-25: **two 18650 cells, 7.4V**. Sections 4 and 8, and `wiring-guide-with-battery.html` |
 | Screen | Removed from the project by you |
 | Web app | **Working** over USB since 2026-12-24, in `web_app`. Live view 2.4 photos a second, a photo without compression takes 2.5 seconds |
 | Paper and plastic model | Not connected yet, goes into `web_app/model.py` |
@@ -38,7 +39,7 @@ Every part is connected at once and tested with one program, `all_parts`. On the
 
 - The screen is out. That freed D23, D18 and D2, so the third servo (D18) and the motor board (IN1 on D23, IN2 on D2) now fit. D12, EN, TX0 and RX0 stay empty.
 - The four capacitors stay out. Guides suggest 470µF or more across servo power [11] [25], and yours are smaller. Their voltage ratings are also unknown.
-- The batteries are 1.5V each (you read the label), so 6V in total when new.
+- The batteries are now two EFCELL 18650 lithium cells of 2000 mAh in a holder that joins them one after the other: 7.4V, and 8.4V when full. They replace the four 1.5V cells (6V). `wiring-guide-with-battery.html` is for the new ones, `wiring-guide.html` is for the old ones.
 - The battery wires go straight to IN+ and IN- on the LM2596 (your change), not through the breadboard. A second wire on each of those pins feeds the motor board through the rows under 15 and under 10. The servos do not need those two wires.
 
 **Seen in the photos**
@@ -48,7 +49,7 @@ Every part is connected at once and tested with one program, `all_parts`. On the
 
 **The drawing** follows your photos. Two things in it are not clear in the photos: the order of the L298N input pins (go by the printed names), and which way round the LM2596 lies on your table.
 
-**Power groups, never joined:** USB 5V (distance sensor and motor board logic), 3.3V (camera and metal detector), 6V from the batteries (motor board and LM2596 input), and the LM2596 output (servos). All grounds are joined.
+**Power groups, never joined:** USB 5V (distance sensor and motor board logic), 3.3V (camera and metal detector), 7.4V from the batteries (motor board and LM2596 input), and the LM2596 output (servos). All grounds are joined.
 
 **Load on USB (calculated, everything at its highest):** ESP32 with Wi-Fi 240 mA, sensor 20, camera about 20, detector 40, motor board logic 36. That is about 360 mA.
 
@@ -189,15 +190,28 @@ The sensor and VIN were never faulty. An earlier note of "about 1V on VIN" was w
 **Calculated**
 
 - Three servos stalled together draw about 1.1 A. That is too much for the ESP32's USB supply, but below the 1.5 A that one seller recommends for the LM2596 board [23].
-- For 5.0V out at 1 A, the LM2596 needs about 5.95V in. Four 1.5V batteries give about 6V when new, so the output will fall below 5V as they drain. The servos need 4.8V.
+- For 5.0V out at 1 A, the LM2596 needs about 5.95V in. The two 18650 cells give 7.4V, and still about 6.4V when it is time to recharge them, so the output stays at 5V.
 
 **Unconfirmed**
 
-- Whether a 3.3V signal is enough for your SG90. No datasheet was found that says so. Web search results report that it usually works.
-- Your battery brand. The barcode starts with 4008496, like listed Varta packs. A Varta AA gives about 2000 mAh at 250 mA [24].
-- Whether the LM2596 leaves enough voltage. One seller says its output is at most about 1.5V below its input [23], so about 4.5V from 6V. TI's figure of 0.95V would leave about 5V [17]. The servos ask for 4.8V.
+- The limits of your EFCELL cells. No data sheet was found. Two similar 2000 mAh cells: 3.7V, empty at 2.75V, 6 A at most [28] [29]. One is charged to 4.2V [28], the other has no short circuit protection [29].
 
-**Setting the LM2596 without a meter:** turning the screw clockwise raises the output [23]. The converter can only lower a voltage, and the batteries give about 6V, so even fully clockwise the output stays within the servo limit of 6V (calculated).
+**Set the LM2596 to 5.0V with a multimeter before the servos are connected.** Turning the screw clockwise raises the output [23]. With the old 6V batteries it could not go above the servo limit of 6V, so no meter was needed. **With 7.4V that is no longer true:** it can give more than 6V. For the same reason the servos must never be connected straight to these batteries.
+
+**Tested on 2026-12-25: servo 1 moves** (seen by you) to the middle, left and right, with its signal on TX2 and its power from the LM2596. The ESP32 stayed connected.
+
+- The 3.3V signal is enough for your servos. No datasheet was found that says so, but all three move with it.
+- You measured the LM2596 output: first 6.2V, then set to 5.9V. That is just under the servo limit of 6V [11], so **turn it down to 5.0V**. It is not known whether that was done before servos 2 and 3 were connected.
+
+**All three servos connected, 2026-12-25 at 16:38.** Each one got left, right and middle, one servo at a time:
+
+| Servo | Signal pin | Chip | Seen moving |
+|---|---|---|---|
+| 1 | TX2 | All moves accepted | Yes |
+| 2 | D15 | All moves accepted | Yes |
+| 3 | D18 | All moves accepted | Yes |
+
+The ESP32 did not restart. The chip cannot feel whether a servo moves, so you watched them. To repeat this test: `test_parts.py servo1 servo2 servo3`.
 
 ## 5. Metal detector
 
@@ -209,7 +223,42 @@ The sensor and VIN were never faulty. An earlier note of "about 1V on VIN" was w
 
 **Assumed soldered:** SW1 middle and bottom holes joined, the two LED1 holes joined, and one wire on buzzer +. If a real switch, LED or buzzer was fitted instead, check this again.
 
-**Unconfirmed:** no document names the "HYDZ" board itself. No source describes connecting its output to a microcontroller. At 3V3 supply its output cannot exceed 3.3V, which is safe for the ESP32.
+**First test, 2026-12-25: it reports metal all the time.** RX2 is held HIGH, 260 of 260 readings in 10 seconds, and turning the dial to both ends did not change it. Once it was LOW for 10 seconds, the reason is not known.
+
+**Seen in a photo of the board, compared with the kit manual [21]:**
+
+| Part | On the board | Should be |
+|---|---|---|
+| R2 | 470Ω (yellow, violet, black, black, brown) | 2K |
+| R3 | 2K (red, black, black, brown, brown) | 470Ω |
+| Q1 (9018) | Flat side toward the coil | Flat side away from the coil, like Q2 |
+| Q3 (9012) | Flat side toward the coil | Flat side away from the coil, like Q2 |
+
+**Likely cause, not proven until it is repaired:** with Q1 reversed the coil circuit hardly amplifies, so it does not oscillate, and without oscillation the output is HIGH. A 470Ω at R2 also makes it about four times harder to switch the output off.
+
+**After the first repair, 2026-12-25: still metal all the time**, 306 of 306 readings in 12 seconds. New photos of both sides, compared with the schematic [21]:
+
+| Place | Seen | To do |
+|---|---|---|
+| Q1, Q3 | Flat side now away from the coil | Done. The printed numbers could not be read: Q1 must be the 9018 |
+| R2 and R3 | Same colours as before, so R2 is still 470Ω and R3 still 2K | Swap them |
+| C2, back | A piece of solder between its two joints, in the old and the new photo | Remove it. It would join the + supply to Q1's base through the coil, which can stop the oscillation |
+| Q3, back | Dark line between the legs, not sharp enough to judge | Look for solder. A bridge between the outer leg on the buzzer side and the middle one keeps the output HIGH |
+| R1, back | The joint near C2 looks hollow | Add solder |
+| SW1 link, LED1 link, wire on buzzer + | Look right | Nothing |
+
+**Checked again at 14:32 the same day: still metal**, 380 of 380 readings in 15 seconds. It is not known which of the repairs above were done by then.
+
+**New front photo at 14:44: R2 and R3 are swapped now**, R2 is 2K and R3 is 470Ω. The signal was LOW for 8 minutes before that, but the board may have been disconnected for soldering, so that is not a test. C2's joints on the back were not in the photo.
+
+**Last test at 15:36: still metal all the time**, with R2 and R3 swapped, and the buzzer sounding too. The cause was not found. Next would be: touch the end of R2 near the coil with a wire from 3.3V. If the buzzer stops, the fault is around Q1, Q2 and the coil, if not it is at Q3. The word `voltage` in `smart_bin_program` measures points on the board through a loose wire on D12.
+
+**Are the two soldered links right? Checked online 2026-12-25: yes.**
+
+- SW1: the schematic [21] [30] has only the switch between the + screw and the circuit. On your board the + screw goes to the bottom hole and the circuit starts at the middle hole, so joining these two is the same as a switch that is always on.
+- LED1: the schematic has the LED and R3 one after the other, from buzzer + to ground. A wire instead of the LED leaves R3 (470Ω), about 7 mA at 3.3V (calculated). No source was found where someone did this.
+
+**Unconfirmed:** no document names the "HYDZ" board itself. One person connected the output of the same circuit (board MDS-60) to an Arduino with a wire on buzzer + [30], like in our plan, but with 5V. At 3V3 supply its output cannot exceed 3.3V, which is safe for the ESP32.
 
 ## 6. Camera (OV7670)
 
@@ -291,12 +340,17 @@ Removed from the project on 2026-12-23.
 ## 8. Yellow motor and L298N
 
 - Motor: 3 to 6V, 150 mA with no load [12].
-- The L298 loses 1.8 to 3.2V at 1 A [13]. From 6V of batteries the motor would get about 2.8 to 4.2V.
+- The L298 loses 1.8 to 3.2V at 1 A [13]. From 7.4 to 8.4V of batteries the motor would get about 4.2 to 6.6V, so with full batteries it can be a little above its 6V. The program runs it for 3 seconds at most.
 - Motor supply must be at least 4.8V, logic 4.5 to 7V. A signal of 2.3V or more is HIGH, so the ESP32's 3.3V works [13].
 - **Remove the 5V enable jumper.** The board's manual feeds 5V from outside with that jumper off [22]. Its regulator sits between the motor supply and the 5V terminal.
 - Leave the ENA jumper on, so the motor channel is enabled.
 - IN2 is on D2, which must not be HIGH while a program is being loaded. The L298 pushes at most 10 µA out of a LOW input [13], which the ESP32's own pull-down should hold near 0.45V (calculated).
-- **Unconfirmed:** VIN may be close to the 4.5V minimum of the logic side. The motor may also turn briefly while the ESP32 starts.
+- **Unconfirmed:** VIN may be close to the 4.5V minimum of the logic side, but the board works on it. The motor may also turn briefly while the ESP32 starts.
+
+**Tested on 2026-12-25: the motor turns both ways** (seen by you), 3 seconds each way, with the two 18650 batteries. The ESP32 did not restart.
+
+- In the tests before that, the chip sent the signals, but a jumper was missing on the motor board. The motor was seen turning after you put it on. Most likely it was the ENA jumper.
+- **Unconfirmed:** that the 5V enable jumper is off. Look at the board before the next use.
 
 ## 9. Your breadboard
 
@@ -331,3 +385,6 @@ Measured from your photo: MB-102, 63 rows, 830 holes. The printed numbers sit be
 25. [Adafruit, if the servo misbehaves](https://learn.adafruit.com/adafruit-arduino-lesson-14-servo-motors/if-the-servo-misbehaves)
 26. [OmniVision OV7670 implementation guide 1.0](https://www.fdi.ucm.es/profesor/mendias/das/docs/OV7670app.pdf)
 27. [Linux ov7670 driver](https://github.com/torvalds/linux/blob/master/drivers/media/i2c/ov7670.c), for the reserved camera registers
+28. [18650 cell, 2000 mAh, hwkitchen](https://hwkitchen.cz/user/related_files/akumulator-18650-li-ion-3-7v-2000mah-datasheet-pdf.pdf), a similar cell
+29. [Ufine 18650 cell, 2000 mAh](https://www.ufinebattery.com/images/upload/ufx0709-14-3-7v-2000mah-18650-battery-product-datasheet.pdf), a similar cell
+30. [Metal detector kit MDS-60, epanorama.net](http://www.epanorama.net/blog/?p=63437), with a photo of its schematic
