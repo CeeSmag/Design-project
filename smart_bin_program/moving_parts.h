@@ -11,6 +11,7 @@ const int FARTHEST_ANGLE = 45;       // degrees to each side, about. Further out
 const int FARTHEST_PULSE = 500;      // microseconds from the middle at that angle, so pulses stay from 1000 to 2000
 const int LONGEST_MOTOR_RUN = 20000;  // in milliseconds. Then the motor stops by itself, whatever the program is doing
 const int USUAL_MOTOR_RUN = 3000;     // when nobody says how long
+const int LONGEST_SILENCE = 2000;     // in milliseconds. Without a sign of the laptop for this long, the motor stops
 
 void startMovingParts();                     // call once in setup(), everything stands still
 void moveServo(int servo, int pulseLength);  // servo 0, 1 or 2. It then holds this position
@@ -20,6 +21,7 @@ int servoPulse(int servo);                   // the position it holds, 0 when it
 int servoAngle(int servo);                   // the same in degrees
 // direction: 1 forward, -1 backward, 0 stop. speed: percent. It stops by itself after the time, LONGEST_MOTOR_RUN at most
 void runMotor(int direction, int speed = 100, int milliseconds = USUAL_MOTOR_RUN);
+void laptopIsThere();                        // call at every sign of the laptop, so that the motor may run on
 int motorDirection();
 int motorSpeed();                            // percent, 0 when it stands still
 void stopAllMovement();                      // stops the motor and switches the servos off

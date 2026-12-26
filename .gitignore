@@ -7,3 +7,6 @@ __pycache__/
 pictures/
 web_app/data/
 web_app/packages/
+
+# The password of the hotspot and the key of the laptop
+smart_bin_program/wifi_settings.h*

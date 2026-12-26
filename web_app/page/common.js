@@ -1,6 +1,8 @@
 'use strict';
 // Shared by both pages. Each page has its own function draw(), which shows the newest state.
 const NAMES = {metal: 'Metal', paper: 'Paper', plastic: 'Plastic'};
+// How the chip gets along with the hotspot, shown while the USB cable is in
+const HOTSPOT = {off: '', joining: '. The chip is joining the hotspot', not_found: '. The chip cannot find the hotspot', wrong_password: '. The hotspot did not accept the password'};
 const $ = id => document.getElementById(id);
 let state = null, reachable = false, problem = '';
 const drawn = {};
@@ -66,7 +68,7 @@ function aboutItem(item, title, whenEmpty) {
 // ---------- the top of the page, and news from the server ----------
 function drawConnection() {
   const on = reachable && state && state.chip.connected;
-  const text = !reachable ? 'The web app does not answer. Is server.py still running?' : on ? 'Connected over USB' : `Not connected. ${state.chip.problem}`;
+  const text = !reachable ? 'The web app does not answer. Is server.py still running?' : on ? `Connected over ${state.chip.link}${state.chip.link === 'USB' ? HOTSPOT[state.chip.wifi] ?? '. The chip is also on the hotspot' : ''}` : `Not connected. ${state.chip.problem}`;
   if ($('connection').textContent !== text) $('connection').textContent = text;
   $('connection').classList.toggle('on', Boolean(on));
 }

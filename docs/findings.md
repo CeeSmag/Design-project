@@ -20,9 +20,10 @@ How to read this file:
 | Yellow motor | **Working** since 2026-12-25, both ways, from the batteries through the L298N. Section 8 |
 | Servos | All three **working** since 2026-12-25. You set the LM2596 to 5.0V on 2026-12-26, before that it was at 5.9V. New batteries since 2026-12-25: **two 18650 cells, 7.4V**. Sections 4 and 8, and `wiring-guide.html` |
 | Screen | Removed from the project by you |
-| Web app | **Working** over USB since 2026-12-24, in `web_app`. Live view 2.4 photos a second, a photo without compression takes 2.5 seconds |
+| Web app | **Working** over USB since 2026-12-24, in `web_app`. Live view 2.5 photos a second, a photo without compression takes about 2.5 seconds |
+| Wi-Fi | **Working** since 2026-12-26 through the hotspot of your phone, with USB as the power. Live view 2.5 photos a second, a photo takes 1.3 seconds. **Not tested on batteries only yet** |
 | Operation station | Built on 2026-12-26: photo, answer, then the script of that kind with its own gate. Tested with a pretend chip only. **Not tested with the real parts yet** |
-| Motor limit | 20 seconds since 2026-12-26, because you asked for it. Before that 3 seconds, measured on the empty pin D12. Measured on the chip without batteries: the signal went off after 20.03 seconds. The chip also stops the motor when it hears nothing from the laptop for 2 seconds. **That stop is not measured yet, and the motor itself has not run for 20 seconds yet** |
+| Motor limit | 20 seconds since 2026-12-26, because you asked for it. Before that 3 seconds, measured on the empty pin D12. Measured on the chip without batteries: the signal went off after 20.03 seconds. The chip also stops the motor when it hears nothing from the laptop for 2 seconds. Measured over Wi-Fi without batteries: the signal was still on after 1.5 seconds of silence, and off after 2.4. **The motor itself has not run for 20 seconds yet** |
 
 **Your resistors are one 470Ω, one 1kΩ and one 10kΩ.** All three are used by the distance sensor, so later stages cannot count on a spare one.
 
@@ -80,6 +81,32 @@ So the cause is the wiring, not the new program: the wires are off the ESP32, or
 So the ESP32 ends of those signal wires are probably not just one pin off. Left to check: VIN and the GND beside it, the power wires of the sensor and camera, RET, PWDN and XLK. The cause is **not confirmed**.
 
 **Third run, 2026-12-24: distance sensor and camera both work.** The sensor answered after its wires were checked and USB was plugged in again. Which wire it was is not known. From now on the program is `smart_bin_program`, which replaces `all_parts` and the stage programs.
+
+**Without USB (the wiring is planned, not built or tested):** `wiring-guide-without-usb.html` adds one wire, from the LM2596 output (the row under 25) to the left + lane. Then the batteries power everything.
+
+- **Documented:** Espressif's similar board may get power from USB or from its 5V pin, but only one at a time. Otherwise the board or the supply can be damaged [31]. So before USB goes in, the batteries come out and the new wire is pulled out.
+- **Calculated:** three stuck servos (1.08 A) and the 320 mA above make 1.4 A at the very most. The LM2596 board can give 1.5 A for long use [23].
+- **Calculated:** full batteries last about 6 hours at 320 mA, if the LM2596 passes on 80% of the energy and 80% of the batteries is used. Less when the motor and servos move a lot.
+- **Documented:** the ESP32 uses 2.4 GHz Wi-Fi only [1]. An iPhone hotspot needs "Maximize Compatibility" for that [33], and its name is the name of the iPhone [32]. Yours is called Haider.
+- **Unconfirmed:** whether the chip keeps running while a servo starts, and whether the motor turns for a moment when the batteries go in.
+
+**Wi-Fi (built and tested on 2026-12-26):** the chip joins the hotspot, and the web app finds it there. USB still works.
+
+All of this was measured with the real chip, USB as the power and the batteries out:
+
+- The phone lets the laptop and the chip talk with each other. The web app finds the chip in less than a second, and an answer usually takes about 25 thousandths of a second.
+- All photos arrive complete. The live view gives 2.5 photos a second, as over USB.
+- After **Stop movement**, the chip switches the motor signal off after about 6 thousandths of a second. While the live view runs it takes about 85, and 285 at most. The page knows it after 0.6 to 1 second.
+- A laptop with a wrong key is refused, and the right laptop keeps working.
+- Free memory: 51 KB. After many connections it stays at 47 KB, and it comes back after a rest. While the live view and Wi-Fi are both busy, it went down to 10 KB for a moment.
+- The program takes 60% of the chip's space (25% without Wi-Fi).
+
+Tested with a pretend chip only: a hotspot that disappears or is slow. **Unconfirmed:** whether the real chip comes back by itself after the hotspot was off, and everything on batteries only.
+
+Two things had to change for Wi-Fi:
+
+- **Memory.** A photo needs 150 KB, and with Wi-Fi the rest was too small for the live view. Now a quarter of the photo is in memory that can only be used 4 bytes at a time. Nothing else used that memory.
+- **Missing bytes.** While the chip is on Wi-Fi, one line missed a byte in about every second picture. Now the chip keeps the good lines and takes the others from the next picture. In the live view, up to 24 of the 240 lines may still show the photo before.
 
 ## 1. Power summary
 
@@ -218,6 +245,14 @@ The ESP32 did not restart. The chip cannot feel whether a servo moves, so you wa
 **Any angle, since 2026-12-26:** the web app turns each servo to any angle. The pulses stay from 1 to 2 ms, because further out a servo can hit its end, draw a lot of current and strip its gears [11]. Tested the same day at 30° left, 30° right and the middle: all three servos moved (seen by you).
 
 - **Unconfirmed:** the degrees on the page. They count 1 to 2 ms as 90° in total, 45° to each side. One seller says the same pulses give 180° [11], so your servos may turn up to twice as far as the page says. Measure it once with a protractor.
+
+**Servos that disturb each other, 2026-12-26.** You saw that a command for one servo also moved another one, that some servos kept moving at 5° right, and that the speed was not right.
+
+- **Documented:** setting up a timer of the ESP32 restarts it [34]. Servo 1 and 2 share a timer, and the program set it up again each time that a servo was switched on.
+- **Measured on the pins, without batteries:** servo 1 was switched on 365 times in 12 seconds while servo 2 and 3 had to hold still. Servo 2 got 739 pulses instead of 599. 13 of them had a wrong length, up to 2.46 ms instead of 1.5 ms. Servo 3 has its own timer and got only good pulses.
+- **Fixed:** the timers are now set up once, at the start. The same measurement then gave no wrong pulse at all.
+- **Documented:** the SG90 is sold in two types that look the same: 180° and 360° [35]. With the 360° type, the signal sets the speed and not the angle, and only a signal near 1.5 ms stops it [36].
+- **Unconfirmed:** whether some of your servos are the 360° type. That would explain why they keep moving. The label does not say it.
 
 ## 5. Metal detector
 
@@ -384,3 +419,9 @@ You chose CLIP with our own trained part on 2026-12-26, after this comparison. E
 28. [18650 cell, 2000 mAh, hwkitchen](https://hwkitchen.cz/user/related_files/akumulator-18650-li-ion-3-7v-2000mah-datasheet-pdf.pdf), a similar cell
 29. [Ufine 18650 cell, 2000 mAh](https://www.ufinebattery.com/images/upload/ufx0709-14-3-7v-2000mah-18650-battery-product-datasheet.pdf), a similar cell
 30. Not used any more (metal detector)
+31. [Espressif ESP32-DevKitC guide, power supply options](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html) (a similar board, not yours)
+32. [Apple, connect to a Personal Hotspot](https://support.apple.com/en-us/111785)
+33. [Apple, Wi-Fi of a Personal Hotspot](https://support.apple.com/guide/platform-support/sup025284ac0)
+34. [Espressif, ledc.c in ESP-IDF 4.4.7](https://github.com/espressif/esp-idf/blob/v4.4.7/components/driver/ledc.c), the function `ledc_timer_config`
+35. [Makerguides, positional and continuous SG90 servos](https://www.makerguides.com/positional-vs-continuous-sg90-servos/)
+36. [ProtoSupplies SG90, 360 degree type](https://protosupplies.com/product/servo-motor-micro-sg90-360-degree-continuous-rotation/)

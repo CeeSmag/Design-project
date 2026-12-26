@@ -1,6 +1,6 @@
 # Smart recycle bin
 
-An ESP32 with a camera, a distance sensor, three servos and a motor. A web app on the laptop shows and controls everything over USB, and a model tells metal, paper and plastic apart. On its page **Operation station**, the bin sorts by itself: every kind opens its own gate.
+An ESP32 with a camera, a distance sensor, three servos and a motor. A web app on the laptop shows and controls everything, over USB or over Wi-Fi through the hotspot of a phone, and a model tells metal, paper and plastic apart. On its page **Operation station**, the bin sorts by itself: every kind opens its own gate.
 
 ## Run the web app
 
@@ -11,6 +11,8 @@ python3 web_app/server.py
 ```
 
 Open http://localhost:8000. Press Ctrl+C in the terminal to stop.
+
+To use the bin without the USB cable, see [Wi-Fi](smart_bin_program/README.md#wi-fi).
 
 It needs Linux and Python 3.9 or newer, with Pillow and NumPy. Only the first time, install what the model needs:
 
@@ -35,6 +37,7 @@ Or open `smart_bin_program/smart_bin_program.ino` in the Arduino program, choose
 | [smart_bin_program](smart_bin_program/README.md) | The program for the ESP32, and the tests for the parts |
 | [web_app](web_app/README.md) | The web app, with the model |
 | [docs/wiring-guide.html](docs/wiring-guide.html) | How to connect every wire. Open it in a browser |
+| [docs/wiring-guide-without-usb.html](docs/wiring-guide-without-usb.html) | The same with one more wire, so that the batteries also power the chip. For use over Wi-Fi |
 | [docs/next-steps.md](docs/next-steps.md) | What is left to do |
 | [docs/findings.md](docs/findings.md) | Every measurement, decision and source |
 | [docs/images](docs/images) | Photos of the parts |

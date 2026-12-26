@@ -102,7 +102,10 @@ int readCameraRegister(uint8_t address) {
   return -1;
 }
 
+static bool reserveMemory();
+
 bool startCamera() {
+  if (!reserveMemory()) return false;  // first of all, because Wi-Fi also needs memory
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   ledcAttachChannel(CLOCK_TO_CAMERA_PIN, CLOCK_TO_CAMERA_HZ, 2, CLOCK_CHANNEL);
   ledcWrite(CLOCK_TO_CAMERA_PIN, 2);
@@ -147,14 +150,17 @@ static inline uint32_t cpuTicks() { return ESP.getCycleCount(); }
 static inline uint32_t pins0to31() { return REG_READ(GPIO_IN_REG); }
 static inline uint32_t pins32to39() { return REG_READ(GPIO_IN1_REG); }
 
+const uint32_t LONGEST_START_GAP = 60000, LONGEST_LINE_GAP = 5000;  // microseconds before the first line, and between two lines
+const int LIVE_LINES_MISSING = 24;  // of 240
+
 const uint32_t PIXEL_CLOCK = 1u << PIXEL_CLOCK_PIN, LINE = 1u << LINE_PIN, FRAME = 1u << FRAME_PIN;
 
 // Reads one line and returns how many clock ticks it had. Two equal readings in a row are needed
 // before a change of the clock counts, so a short spike on the wire is ignored.
-static int IRAM_ATTR readLine(uint16_t* wires, uint32_t cpuTicksPerMicrosecond) {
+static int IRAM_ATTR readLine(uint16_t* wires, uint32_t cpuTicksPerMicrosecond, uint32_t longestWait) {
   uint32_t since = cpuTicks();
   while (!(pins0to31() & LINE) || !(pins0to31() & LINE))
-    if (cpuTicks() - since > 60000 * cpuTicksPerMicrosecond) return 0;
+    if (cpuTicks() - since > longestWait * cpuTicksPerMicrosecond) return 0;
   for (int ticks = 0;; ticks++) {
     uint32_t low, high;
     since = cpuTicks();
@@ -183,24 +189,43 @@ static bool waitForFrameSignal(bool high) {  // the level must hold for 20 micro
   return true;
 }
 
-// The photo is too big for one piece of free memory, so it is kept in strips.
-static uint8_t* strips[STRIPS];
+// The photo is too big for one piece of free memory, so it is kept in strips. The first strips go into memory that
+// can only be used 4 bytes at a time. Nothing else needs that memory, and so enough of the other memory is left for
+// Wi-Fi. "volatile" keeps the compiler from using single bytes there, which would crash the chip.
+const int LINE_WORDS = LINE_BYTES / 4;
+static volatile uint32_t* strips[STRIPS];
 
-static uint8_t* lineInMemory(int line) { return strips[line / STRIP_LINES] + line % STRIP_LINES * LINE_BYTES; }
-const uint8_t* photoLine(int line) { return lineInMemory(line); }
+static volatile uint32_t* lineInMemory(int line) { return strips[line / STRIP_LINES] + line % STRIP_LINES * LINE_WORDS; }
+
+void copyPhotoLine(int line, uint32_t* to) {
+  volatile uint32_t* from = lineInMemory(line);
+  for (int i = 0; i < LINE_WORDS; i++) to[i] = from[i];
+}
 
 static bool reserveMemory() {
-  for (uint8_t*& strip : strips) {
-    if (!strip) strip = (uint8_t*)calloc(STRIP_LINES, LINE_BYTES);
+  for (volatile uint32_t*& strip : strips) {
+    if (strip) continue;
+    strip = (volatile uint32_t*)heap_caps_malloc(STRIP_LINES * LINE_BYTES, MALLOC_CAP_32BIT);  // that memory first
     if (!strip) {
       snprintf(problem, sizeof problem, "not enough free memory for a photo");
       return false;
     }
+    for (int i = 0; i < STRIP_LINES * LINE_WORDS; i++) strip[i] = 0;
   }
   return true;
 }
 
-static bool readPhoto(void (*stripReady)(int strip)) {
+// Wi-Fi sometimes holds up the reading for a microsecond, and then one line misses a byte. In about every second
+// picture that happens to a line. So the good lines are kept, and the others come from the next picture.
+static bool lineIsGood[PHOTO_HEIGHT];
+
+static int missingLines() {
+  int missing = 0;
+  for (bool good : lineIsGood) missing += !good;
+  return missing;
+}
+
+static bool readPicture(void (*stripReady)(int strip)) {
   static uint16_t wires[LINE_BYTES];
   uint32_t cpuTicksPerMicrosecond = getCpuFrequencyMhz();
   if (!waitForFrameSignal(false) || !waitForFrameSignal(true)) {  // a photo starts when VS goes high
@@ -209,14 +234,19 @@ static bool readPhoto(void (*stripReady)(int strip)) {
   }
   for (int y = 0; y < PHOTO_HEIGHT; y++) {
     noInterrupts();  // a line takes half a millisecond and may not be interrupted
-    int ticks = readLine(wires, cpuTicksPerMicrosecond);
+    int ticks = readLine(wires, cpuTicksPerMicrosecond, y ? LONGEST_LINE_GAP : LONGEST_START_GAP);
     interrupts();
-    if (ticks != LINE_BYTES) {
-      snprintf(problem, sizeof problem, "line %d had %d of %d bytes, check PLK (D27) and HS (D13)", y, ticks, LINE_BYTES);
+    if (!ticks) {  // also when a line before this one was skipped, and then every line after it is in the wrong place
+      snprintf(problem, sizeof problem, "line %d did not come, check PLK (D27) and HS (D13)", y);
+      memset(lineIsGood, false, sizeof lineIsGood);
       return false;
     }
-    uint8_t* line = lineInMemory(y);
-    for (int x = 0; x < LINE_BYTES; x++) line[x] = toByte(wires[x]);
+    if (ticks == LINE_BYTES) {
+      volatile uint32_t* line = lineInMemory(y);
+      for (int x = 0; x < LINE_BYTES; x += 4)
+        line[x / 4] = toByte(wires[x]) | toByte(wires[x + 1]) << 8 | toByte(wires[x + 2]) << 16 | (uint32_t)toByte(wires[x + 3]) << 24;
+      lineIsGood[y] = true;
+    } else snprintf(problem, sizeof problem, "line %d had %d of %d bytes, check PLK (D27) and HS (D13)", y, ticks, LINE_BYTES);
     if (stripReady && y % STRIP_LINES == STRIP_LINES - 1) stripReady(y / STRIP_LINES);
   }
   return true;
@@ -224,8 +254,10 @@ static bool readPhoto(void (*stripReady)(int strip)) {
 
 bool takePhoto(void (*stripReady)(int strip)) {
   if (!reserveMemory()) return false;
+  memset(lineIsGood, false, sizeof lineIsGood);
   for (int attempt = 0; attempt < 5; attempt++) {
-    if (readPhoto(stripReady)) {
+    // In the live view, a few lines may still show the photo before.
+    if (readPicture(stripReady) && missingLines() <= (stripReady ? LIVE_LINES_MISSING : 0)) {
       problem[0] = 0;
       return true;
     }

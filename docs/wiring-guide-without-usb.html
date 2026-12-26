@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart bin: wiring without USB</title>
+<style>
+  :root { --ink:#17212b; --soft:#54616e; --line:#d5dbe1; --paper:#fff; --bg:#eef1f4; --go:#0b6b50; --warn:#8a3b00; --warnbg:#fff3e4; --hi:#ffd54a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 420px; height:100vh; }
+  .stage { position:relative; overflow:hidden; background:#fff; }
+  #dia { display:block; width:100%; height:100%; cursor:grab; user-select:none; touch-action:pan-y; }
+  #dia.in { cursor:zoom-in; } #dia.out { cursor:zoom-out; } #dia.drag { cursor:grabbing; }
+  #dia text { font-family:system-ui, sans-serif; }
+  .wire, .part { transition:opacity .2s; }
+  .wire.dim { opacity:.05; } .wire.near { opacity:.28; } .part.dim { opacity:.22; }
+  .tools { position:absolute; left:12px; right:12px; top:12px; display:flex; flex-wrap:wrap; gap:6px; pointer-events:none; } .tools button { pointer-events:auto; }
+  .tools .exit { background:var(--ink); color:#fff; border-color:var(--ink); font-weight:600; } .tools .exit:hover { background:#2c3a47; }
+  .tip { position:absolute; left:0; top:0; pointer-events:none; background:var(--ink); color:#fff; border-radius:6px; padding:4px 9px; font-size:14.5px; white-space:nowrap; }
+  .tip[hidden], .tools button[hidden] { display:none; }
+  .now { position:absolute; left:12px; right:12px; bottom:12px; background:var(--ink); color:#fff; border-radius:8px; padding:10px 14px; font-size:17px; max-width:760px; }
+  .now[hidden] { display:none; }
+  .now small { display:block; color:#cbd4dc; font-size:14.5px; }
+  aside { border-left:1px solid var(--line); overflow-y:auto; padding:18px 18px 40px; background:var(--bg); }
+  h1 { font-size:22px; line-height:1.2; margin:0 0 4px; } h2 { font-size:19px; margin:0 0 6px; } h3 { font-size:15.5px; margin:16px 0 4px; }
+  p { margin:0 0 10px; } ul, ol { margin:0 0 10px; padding-left:22px; } li { margin:3px 0; }
+  .soft { color:var(--soft); font-size:14.5px; }
+  button { font:inherit; color:inherit; background:var(--paper); border:1px solid #b9c2ca; border-radius:7px; padding:7px 12px; cursor:pointer; }
+  button:hover { background:#f5f8fa; } button[aria-pressed=true] { background:var(--ink); color:#fff; border-color:var(--ink); } .row button.in { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline:3px solid #1769aa; outline-offset:2px; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+  .row button { padding:5px 10px; font-size:15px; }
+  .step { display:flex; gap:8px; margin:4px -18px 8px; padding:8px 18px; position:sticky; top:-18px; z-index:1; background:var(--bg); } .step button { flex:1; } .step .main { background:var(--go); color:#fff; border-color:var(--go); }
+  .card { background:var(--paper); border:1px solid var(--line); border-radius:9px; padding:14px 16px; margin:12px 0; }
+  .warn { background:var(--warnbg); color:var(--warn); border-radius:7px; padding:10px 12px; margin:10px 0; }
+  .list { list-style:none; margin:0; padding:0; } .list li { display:flex; align-items:center; gap:8px; border-top:1px solid var(--line); margin:0; }
+  .list input { width:20px; height:20px; flex:none; accent-color:var(--go); }
+  .list button { flex:1; display:flex; gap:9px; align-items:center; text-align:left; border:0; background:none; padding:8px 6px; border-radius:6px; scroll-margin:70px 0 12px; }
+  .list button[aria-pressed=true] { background:var(--hi); color:var(--ink); }
+  .sw { width:13px; height:13px; border-radius:50%; border:1px solid #5f6b75; flex:none; }
+  table { border-collapse:collapse; width:100%; font-size:14.5px; } td, th { text-align:left; padding:4px 6px; border-top:1px solid var(--line); vertical-align:top; }
+  progress { width:100%; height:9px; accent-color:var(--go); }
+  .ok { color:var(--go); font-weight:700; } .bad { color:#b3261e; font-weight:700; }
+  .ring { animation:pulse 1.1s ease-in-out infinite alternate; } @keyframes pulse { to { stroke-width:7; } }
+  @media (prefers-reduced-motion:reduce) { .ring { animation:none; } }
+  @media (max-width:980px) { main { display:block; height:auto; } .stage { height:62vh; position:sticky; top:0; z-index:1; border-bottom:1px solid var(--line); } aside { border:0; overflow:visible; } .step { top:62vh; } .now { font-size:15px; } }
+</style>
+</head>
+<body>
+<main>
+  <section class="stage" aria-label="Wiring drawing">
+    <svg id="dia" role="img" aria-label="Every part of the smart bin wired to the ESP32 and the breadboard. Every wire is also listed as text in the panel."></svg>
+    <div class="tools"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="back" hidden></button><button id="all">Show everything</button></div>
+    <div class="now" id="now" aria-live="polite" hidden></div>
+    <div class="tip" id="tip" hidden></div>
+  </section>
+  <aside>
+    <h1>Smart bin: wiring without USB</h1>
+    <p class="soft">Two 18650 batteries power everything, also the chip. It will talk to the laptop over your phone's hotspot, <b>Haider</b>.</p>
+    <p class="soft" id="count"></p><progress id="bar" value="0" max="1" aria-label="Wires connected"></progress>
+    <div class="step"><button id="prev">Previous wire</button><button id="next" class="main">Next wire</button></div>
+    <h3>Parts</h3><div class="row" id="parts"></div>
+    <h3>Follow the power</h3><div class="row" id="nets"></div>
+    <div id="info"></div>
+  </aside>
+</main>
+<script>
+// ---------- geometry ----------
+const G=16, BX=1040, X=u=>BX+G*u, R=r=>90+G*(r-1);   // MB-102 breadboard, 63 rows, measured from the photo
+const COL={J:0,I:1,H:2,G:3,F:4,E:7,D:8,C:9,B:10,A:11}, LANE={'L+':-4,'L-':-2.95,'R+':13.9,'R-':15};
+const LANE_ROWS=[3,9,15,21,27,33,39,45,51,57].flatMap(a=>[0,1,2,3,4].map(i=>a+i));
+const NUM_L=[[60,1.95],[55,6.6],[50,11.5],[45,16.6],[40,21.4],[35,26.5],[30,31.3],[25,36.6],[20,41.5],[15,46.5],[10,51.6],[5,56.4],[0,61.45]];
+const NUM_R=[[0,1.75],[5,6.3],[10,11.4],[15,16.6],[20,21.4],[25,26.5],[30,31.3],[35,36.6],[40,41.6],[45,46.5],[50,51.6],[55,56.6],[60,61.6]];
+const LEFT=['EN','VP','VN','D34','D35','D32','D33','D25','D26','D27','D14','D12','D13','GND','VIN'], RIGHT=['D23','D22','TX0','RX0','D21','D19','D18','D5','TX2','RX2','D4','D2','D15','GND','3V3'];
+const CTOP=['RET','D1','D3','D5','D7','PLK','VS','SCL','3.3V'], CBOT=['PWDN','D0','D2','D4','D6','XLK','HS','SDA','DGND'];
+const T={}; // every terminal outside the breadboard: position on the drawing
+LEFT.forEach((l,i)=>T['ESP:'+(l==='GND'?'GND (beside VIN)':l)]=[560,82+26*i]); RIGHT.forEach((l,i)=>T['ESP:'+(l==='GND'?'GND (beside 3V3)':l)]=[750,82+26*i]);
+CTOP.forEach((l,i)=>T['CAM:'+l]=[250,84+48*i]); CBOT.forEach((l,i)=>T['CAM:'+l]=[210,84+48*i]);
+['Vcc','Trig','Echo','Gnd'].forEach((l,i)=>T['HC:'+l]=[1470+22*i,134]);
+[1,2,3].forEach(n=>['orange','red','brown'].forEach((l,i)=>T[`SV${n}:${l}`]=[640,570+80*n+16*i]));
+Object.assign(T,{'LM:IN+':[440,896],'LM:IN−':[440,968],'LM:OUT+':[630,896],'LM:OUT−':[630,968],'BAT:red +':[340,896],'BAT:black −':[340,968],'MOT:red':[352,1120],'MOT:white':[352,1140],'L298:OUT1':[470,1208],'L298:OUT2':[500,1208]});
+[['IN2',1072],['IN1',1086],['+5V',1131],['GND',1155],['+12V',1179]].forEach(([l,y])=>T['L298:'+l]=[634,y]);
+const isT=e=>e.includes(':'), at=e=>{ if (isT(e)) return T[e]; const m=e.match(/^(L[+-]|R[+-]|[A-J])(\d+)$/); return [X(m[1] in LANE?LANE[m[1]]:COL[m[1]]),R(+m[2])]; };
+
+// ---------- names ----------
+const PART={ESP:'ESP32',CAM:'Camera',HC:'Distance sensor',SV1:'Servo 1',SV2:'Servo 2',SV3:'Servo 3',LM:'LM2596',L298:'Motor board',MOT:'Yellow motor',BAT:'Battery holder'};
+const PRINTED={7:55,12:50,17:45,22:40,37:25,42:20,47:15,52:10};
+const LN={'L+':'left + lane','L-':'left − lane','R+':'right + lane','R-':'right − lane'};
+const nm=e=>{ if (isT(e)) { const i=e.indexOf(':'); return `${PART[e.slice(0,i)]} <b>${e.slice(i+1)}</b>`; } const l=e.slice(0,2); return LN[l] ? `the <b>${LN[l]}</b>` : `the row under <b>${PRINTED[+e.slice(1)]}</b>`; };
+
+// ---------- the plan. g = part, p = route between the two ends ----------
+const RED='#d32f2f', BLK='#1d1d1d', W=[];
+const add=(g,c,from,to,p,note='')=>W.push({g,c,from,to,p,note});
+add('esp',BLK,'ESP:GND (beside 3V3)','L-27','H880V498','Ground first. Every part shares it.');
+add('esp',RED,'ESP:VIN','L+28','H540V546H892V522','This lane is 5V for the chip, the distance sensor and the small +5V input of the motor board. The 5V comes from the LM2596 and goes into the chip here. Never connect the red battery wire to it.');
+add('esp','#8e24aa','ESP:3V3','R+30','H868V530','This lane is 3.3V. Only the camera uses it.');
+add('esp',BLK,'ESP:GND (beside VIN)','R-31','H528V562','Brings ground to the right side of the board.');
+add('hc',BLK,'J22','L-22','','A short wire. It gives the two resistors their ground.');
+add('hc','#e3c08c','G12','G17','','<b>470Ω</b> resistor: yellow, violet, brown. Either way round.');
+add('hc','#e3c08c','F17','F22','','<b>1kΩ</b> resistor: brown, black, red. Either way round.');
+add('hc','#e3c08c','I17','I22','','<b>10kΩ</b> resistor: brown, black, orange. Either way round.');
+add('hc','#1565c0','ESP:D19','H17','H880V338','D19 sits between D21 and D18. Read the name.');
+add('hc','#2e7d32','ESP:D5','J7','H868V194');
+add('hc','#e53935','HC:Vcc','L+4','V146','The red wire of your sensor cable.');
+add('hc','#ef6c00','HC:Trig','F7','V194','The orange wire of your sensor cable.');
+add('hc','#222','HC:Echo','F12','V274','The black wire of your cable. It is <b>not</b> ground here. Never put it straight on the ESP32.');
+add('hc','#fff','HC:Gnd','L-30','V290H1372V546','The white wire of your cable.');
+add('cam','#d81b60','CAM:3.3V','R+24','H332V610H1318V466','3.3V sits next to DGND. Check both twice before power.');
+add('cam',BLK,'CAM:DGND','R-23','V492H320V626H1330V442');
+add('cam','#ef6c00','CAM:RET','R+9','V4H1318V210','Reset. It must be HIGH, so it goes to 3.3V.');
+add('cam','#546e7a','CAM:PWDN','R-10','V-8H1330V234','Power down. It must be LOW, so it goes to ground.');
+add('cam','#1565c0','CAM:SDA','ESP:D21','V444H344V594H832V186');
+add('cam','#2e7d32','CAM:SCL','ESP:D22','H356V584H844V108');
+add('cam','#00838f','CAM:XLK','ESP:D4','V348H368V574H796V342','The clock that the ESP32 gives the camera.');
+const DATA=[['D0','VP','#1565c0'],['D1','VN','#ef6c00'],['D2','D34','#2e7d32'],['D3','D35','#c2185b'],['D4','D32','#00838f'],['D5','D33','#6d4c41'],['D6','D25','#7b1fa2'],['D7','D26','#f9a825'],['PLK','D27','#d32f2f'],['VS','D14','#455a64'],['HS','D13','#1d1d1d']];
+const oy=n=>T['CAM:'+n][1]+(CBOT.includes(n)?24:0), order=DATA.map(d=>d[0]).sort((a,b)=>oy(a)-oy(b));
+for (const [a,b,c] of DATA) add('cam',c,'CAM:'+a,'ESP:'+b,`V${oy(a)}H${385+14*order.indexOf(a)}V${T['ESP:'+b][1]}`,/^D\d/.test(a)?`The camera's ${a} is a different pin from the ESP32's ${a}.`:'');
+const V={op:654,r3:664,r2:673,om:683,r1:692,b1:702,b3:711,v12:721,g12:730,b2:740,ip:749,im:759};
+const SV=[[1,'TX2',808,650,'F37',V.r1,658,'F42',V.b1,706,'#ef6c00'],[2,'D15',772,730,'G37',V.r2,690,'G42',V.b2,770,'#f9a825'],[3,'D18',820,810,'I37',V.r3,674,'I42',V.b3,754,'#f57c00']];
+for (const [n,pin,sx,sy,rh,rx,ry,bh,bx,by,c] of SV) {
+  add('sv',c,`SV${n}:orange`,'ESP:'+pin,`H${sx}V${T['ESP:'+pin][1]}`,'The signal wire.');
+  add('sv',RED,`SV${n}:red`,rh,`H${rx}V${ry}`,'5V from the LM2596. Never straight from the batteries: they give up to 8.4V, and a servo takes 6V at most.');
+  add('sv','#6d4c41',`SV${n}:brown`,bh,`H${bx}V${by}`,'Ground.'); }
+add('mot','#5e35b1','L298:IN1','ESP:D23','H856V82','IN1 and IN2 decide the direction.');
+add('mot','#00897b','L298:IN2','ESP:D2','H784V368');
+add('mot',RED,'L298:+5V','L+23','H906V442','Take the <b>5V jumper off</b> the motor board first, or the board also puts its own 5V on this lane. This input is only for the board itself. The motor runs on the batteries.');
+add('mot','#e53935','MOT:red','L298:OUT1','H392V1232H470','Swapping the two motor wires only changes the direction.');
+add('mot','#cfd8dc','MOT:white','L298:OUT2','H380V1244H500');
+add('mot','#c2185b','L298:+12V','H47',`H${V.v12}V802`,'It says +12V, but it takes the 7.4V of your batteries.');
+add('mot',BLK,'L298:GND','H52',`H${V.g12}V882`);
+add('bat',BLK,'J42','L-25','V738H930V482','Joins the servo ground to the ESP32 ground.');
+add('bat',BLK,'J52','L-24','V898H918V466','Joins the battery ground to the ESP32 ground.');
+add('bat',BLK,'LM:OUT−','H42',`H${V.om}V722`,'The arrow on the board points from IN to OUT.');
+add('bat','#c2185b','LM:IN+','F47',`V872H${V.ip}V818`,'Takes battery power on to the motor board. IN+ holds two wires: this one and battery red.');
+add('bat','#37474f','LM:IN−','F52',`V993H${V.im}V914`,'IN− holds two wires: this one and battery black.');
+add('bat',RED,'BAT:red +','LM:IN+','','Straight to the board, not through the breadboard. Keep the batteries out of the holder while you connect wires.');
+add('bat',BLK,'BAT:black −','LM:IN−','','Straight to the board, not through the breadboard. The black and red ends must never touch.');
+add('bat',RED,'J37','L+29','H1033V594H942V538','<b>The only new wire.</b> It gives the chip, the distance sensor and the motor board their 5V. Pull it out before you plug in USB.');
+add('bat',RED,'LM:OUT+','H37',`H${V.op}V642`,'<b>Connect this wire last.</b> It gives the servos and the chip their power. First set the LM2596 to 5.0V with a multimeter.');
+const FROM_LM=W.find(w=>w.from==='J37'); // the wire that joins the chip's 5V to the LM2596
+const RES={470:['#f2c500','#7b3fa0','#7a4a21'],'1k':['#7a4a21','#111','#c62828'],'10k':['#7a4a21','#111','#ef6c00']};
+W.forEach(w=>{ const [a,b]=[at(w.from),at(w.to)], m=w.note.match(/^<b>(\S+)Ω<\/b> resistor/); w.r=m&&RES[m[1]]; if (m) w.val=m[1]+'Ω';
+  w.d=`M${a}${w.p}`+(w.p?`H${b[0]}V${b[1]}`:`L${b}`); });
+
+// ---------- information for each part. [n] = source ----------
+const SRC={1:['Espressif ESP32 datasheet','https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf'],2:['Espressif DevKitC schematic (a similar board)','https://dl.espressif.com/dl/schematics/esp32_devkitc_v4_sch.pdf'],3:['HC-SR04 manual','https://www-users.cs.york.ac.uk/~mjf/roach/Datasheets/HCSR04_Manual.pdf'],4:['HC-SR04 manual, Cytron','https://embedded.fel.cvut.cz/sites/default/files/kurzy/lpe/ultrasonic_hc-sr04/HCSR04_DS_Cytron.pdf'],
+ 6:['OV7670 camera module','https://components101.com/sites/default/files/component_datasheet/CMOS-OV7670-Camera-Module-Datasheet.pdf'],7:['OmniVision OV7670 datasheet','https://people.ece.cornell.edu/land/courses/ece4760/FinalProjects/f2021/jfw225_aei23_dsb298/jfw225_aei23_dsb298/OV7670_2006.pdf'],11:['SG90 servo, ProtoSupplies','https://protosupplies.com/product/servo-motor-micro-sg90/'],12:['Yellow TT motor, Adafruit','https://www.adafruit.com/product/3777'],13:['ST L298 datasheet','https://www.ece.nus.edu.sg/ee3032/html/Common/L298datasheet.pdf'],15:['ESP32-WROOM-32 datasheet','https://www.espressif.com/sites/default/files/documentation/esp32-wroom-32_datasheet_en.pdf'],
+ 17:['TI LM2596 datasheet','https://www.ti.com/lit/gpn/lm2596'],22:['L298N board manual, Handson','https://www.handsontec.com/dataspecs/L298N%20Motor%20Driver.pdf'],23:['LM2596 board, ProtoSupplies','https://protosupplies.com/product/lm2596s-adjustable-dc-dc-step-down-module/'],24:['Ufine 18650 cell, 2000 mAh (similar to yours)','https://www.ufinebattery.com/images/upload/ufx0709-14-3-7v-2000mah-18650-battery-product-datasheet.pdf'],25:['Adafruit: if the servo misbehaves','https://learn.adafruit.com/adafruit-arduino-lesson-14-servo-motors/if-the-servo-misbehaves'],
+ 31:['Espressif DevKitC guide (a similar board), power supply options','https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html'],32:['Apple: connect to a Personal Hotspot','https://support.apple.com/en-us/111785'],33:['Apple: Wi-Fi of a Personal Hotspot','https://support.apple.com/guide/platform-support/sup025284ac0']};
+const P={
+ esp:{n:'ESP32',job:'The brain. It runs the program. Without USB it gets its power on VIN, and talks to the laptop over Wi-Fi.',need:[['Power','5.0V on VIN, from the LM2596'],['Pins','3.3V. Never more than 3.6V on a pin [1]'],['Wi-Fi','2.4 GHz only. Sending takes up to 240 mA [1]'],['With camera, sensor and motor board electronics','About 320 mA at most (calculated)']],
+  care:['It powers the camera and the distance sensor, through two lanes: <b>left + is 5V</b> and <b>right + is 3.3V</b>. Never join them.','<b>Never use USB and the batteries together.</b> The chip may get power from only one place at a time, or it can be damaged [31]. Before you plug in USB, take the batteries out <b>and</b> pull out the wire from the row under 25 to the left + lane.','<b>The 7.4V of the batteries never touches the chip:</b> not VIN, not 3V3, not a pin. Only the 5.0V from the LM2596 goes to VIN.','D12 stays empty. A HIGH signal there can stop it from starting [15].','EN, TX0 and RX0 also stay empty.'],un:['Your chip has not run on the LM2596 yet.','The power rule comes from Espressif\'s own board. Yours is a similar one.']},
+ hc:{n:'Distance sensor',job:'HC-SR04. Notices that an item was put in the bin.',need:[['Power','4.5 to 5.5V [4]'],['From','The LM2596, through the left + lane'],['Current','20 mA at most [4]'],['Echo signal','About 5V, which is too much for D19']],
+  care:['The three resistors lower Echo to about 3.3V. That was calculated for a supply of 4.5 to 5.25V, so the LM2596 must stay at 5.0V.','Read the resistor colours. Wrong values cost us the most time before.','It worked on your board: it found a book at 20 cm in 75 of 75 readings.']},
+ cam:{n:'Camera',job:'OV7670. Takes the photo that the laptop uses to tell metal, paper and plastic apart.',need:[['Power','3.3V [6]'],['From','3V3, through the right + lane'],['Clock','10 to 48 MHz, supplied by D4 [7]'],['Picture','320 × 240']],
+  care:['It is drawn on its side, lens facing you. Go by the printed names.','Swapping 3.3V and DGND can destroy it.','Push every plug on fully. One loose data wire gives wrong colours.'],un:['The names D4 and D6 are partly hidden by the lens. They follow from the order of the others.']},
+ sv:{n:'Three servos',job:'SG90. Each one opens a gate. In the web app you choose which gate is for metal, paper and plastic.',need:[['Power','4.8 to 6V [11]'],['From','Batteries, through the LM2596 at 5.0V'],['Current','100 to 250 mA moving, 360 mA stuck, each [11]'],['Signal','1 to 2 ms pulse, every 20 ms [11]']],
+  care:['Brown is ground, red is power, orange is the signal [11].','<b>Never connect them straight to the batteries.</b> These give up to 8.4V, and a servo takes 6V at most.','They get their 5V from the LM2596, not through the ESP32. Three stuck servos draw over 1 A.','They may twitch when the ESP32 starts.'],un:['No datasheet says whether the 3.3V signal is enough. Users report that it usually works. The test will show it.']},
+ mot:{n:'Motor and L298N',job:'The yellow motor, driven by the red L298N board. It brings the item to its gate.',need:[['Motor','3 to 6V, 150 mA with no load [12]'],['Board, motor side','At least 4.8V [13]. It gets 7.4V from the batteries'],['Board, logic side','4.5 to 7V [13]. It gets 5.0V from the left + lane'],['Signal','2.3V or more counts as HIGH, so 3.3V works [13]']],
+  care:['The board is drawn turned, with its inputs facing the breadboard. Your photos do not show the input pins clearly, so go by the printed names.','<b>Take off the jumper beside the three-screw terminal</b> (5V enable). The manual says to remove it when 5V comes from outside [22]. With the jumper on, the board also puts its own 5V on the lane of the chip.','<b>Leave the jumper on ENA.</b> It keeps the motor channel switched on.','The board loses 1.8 to 3.2V at 1 A [13], so the motor gets about 4.2 to 6.6V (calculated). With full batteries that can be a little above its 6V. The program runs it for 20 seconds at most.','<b>It may turn for a moment when you put the batteries in.</b> The motor board and the chip now start at the same time. Keep your fingers away.'],un:['How warm the motor gets when it runs for 20 seconds.']},
+ bat:{n:'Batteries and LM2596',job:'Two 18650 lithium batteries power everything. The motor board gets their full 7.4V. The LM2596 lowers it to 5V for the servos, the chip and the distance sensor. The chip makes 3.3V from that for the camera.',need:[['Batteries','2 × EFCELL 18650, 2000 mAh, one after the other in the holder'],['Together','7.4V, and 8.4V when full (3.7V and 4.2V each)'],['LM2596 output','<b>5.0V. You set this yourself</b>'],['LM2596 input','About 6V or more, for 5V at 1 A [17]'],['LM2596 current','1.5A for long use [23]. About 1.4A is needed at the very most, with all three servos stuck (calculated)'],['Time on full batteries','About 6 hours, and less when the motor and the servos move a lot (calculated)']],
+  steps:['Unplug USB. Leave the wire from <b>OUT+</b> to the row under 25 out. The servos and the chip now get no power.','Put the batteries in the holder.','Hold a multimeter on <b>OUT+</b> and <b>OUT−</b>, set to DC volts.','Turn the small screw on the LM2596 until it shows <b>5.0V</b>. Clockwise raises the voltage [23]. It can take several turns.','Take the batteries out. Connect the wire from <b>OUT+</b>. Put the batteries back in.'],
+  care:['<b>Do not guess the 5.0V.</b> With these batteries the LM2596 can give more than 6V. Now the chip and the distance sensor hang on it too, and the sensor takes 5.5V at most [4]. If you have no multimeter, borrow one first.','Put each battery in the way the holder shows. The − end goes against the spring.','<b>The red and black wires must never touch</b> while a battery is in. That is a short circuit, and it can damage the battery [24] and make the wires very hot.','Swapping red and black can destroy both boards.','Charge the batteries only in a charger for 18650 lithium batteries [24]. Take them out of the holder for that.','Recharge when the two together fall to about 6.4V. Similar batteries are empty at 2.75V each [24].','Take the batteries out when you stop working. The chip empties them as long as they are in, also when nothing moves.','A second wire on <b>IN+</b> and <b>IN−</b> takes the 7.4V on to the breadboard, for the motor board only.'],un:['Whether the chip keeps running while a servo starts, because they now share the LM2596. If it restarts, see "Not in the drawing" under <b>Start here</b>.','No data sheet was found for your EFCELL batteries. The limits come from similar ones.','Whether your batteries have a protection circuit inside. Treat them as if they have none.']}
+};
+const cite=s=>s.replace(/\[(\d+)\]/g,(m,n)=>`<a href="${SRC[n][1]}" target="_blank" rel="noopener" title="${SRC[n][0]}">[${n}]</a>`);
+
+// ---------- which holes and pins are the same piece of metal ----------
+const node=e=>{ if (e.startsWith('ESP:GND')) return 'ESP:GND'; if (isT(e)) return e; const m=e.match(/^(L[+-]|R[+-]|[A-J])(\d+)$/); return m[1] in LANE ? m[1]+(m[2]<32?'top':'low') : ('JIHGF'.includes(m[1])?'left':'right')+m[2]; };
+const join=wires=>{ const up={}, find=x=>{ up[x]??=x; return up[x]===x?x:up[x]=find(up[x]); }, net=e=>find(node(e));
+  wires.filter(w=>!w.r).forEach(w=>{ up[net(w.from)]=net(w.to); }); return net; };
+const net=join(W), netForUsb=join(W.filter(w=>w!==FROM_LM));
+const NETS={'Batteries 7.4V':'BAT:red +','5V from the LM2596':'LM:OUT+','Chip 3.3V':'ESP:3V3','Ground':'ESP:GND (beside VIN)'};
+const PINS={'HC:Trig':'D5','SV1:orange':'TX2','SV2:orange':'D15','SV3:orange':'D18','L298:IN1':'D23','L298:IN2':'D2','CAM:SDA':'D21','CAM:SCL':'D22','CAM:XLK':'D4','CAM:D0':'VP','CAM:D1':'VN','CAM:D2':'D34','CAM:D3':'D35','CAM:D4':'D32','CAM:D5':'D33','CAM:D6':'D25','CAM:D7':'D26','CAM:PLK':'D27','CAM:VS':'D14','CAM:HS':'D13'};
+const ends=W.flatMap(w=>[w.from,w.to]);
+const CHECKS=[
+ ['The three supplies and ground are never joined', new Set(Object.values(NETS).map(net)).size===4],
+ ['All grounds are joined', ['HC:Gnd','CAM:DGND','CAM:PWDN','SV1:brown','SV2:brown','SV3:brown','LM:OUT−','LM:IN−','L298:GND','BAT:black −'].every(e=>net(e)===net('ESP:GND'))],
+ ['Each part gets the right supply', [['ESP:VIN','5V from the LM2596'],['HC:Vcc','5V from the LM2596'],['L298:+5V','5V from the LM2596'],['CAM:3.3V','Chip 3.3V'],['CAM:RET','Chip 3.3V'],['SV1:red','5V from the LM2596'],['SV2:red','5V from the LM2596'],['SV3:red','5V from the LM2596'],['LM:IN+','Batteries 7.4V'],['L298:+12V','Batteries 7.4V']].every(([a,b])=>net(a)===net(NETS[b]))],
+ ['The 7.4V of the batteries never reaches the chip, the camera or the sensor', ['ESP:VIN','ESP:3V3',...Object.values(PINS).map(p=>'ESP:'+p),'CAM:3.3V','CAM:RET','HC:Vcc'].every(e=>net(e)!==net(NETS['Batteries 7.4V']))],
+ ['The 5V never reaches a signal pin of the chip or the camera', ['ESP:3V3',...Object.values(PINS).map(p=>'ESP:'+p),'CAM:3.3V','CAM:RET'].every(e=>net(e)!==net(NETS['5V from the LM2596']))],
+ ['Pulling out the one new wire separates the chip from the LM2596 and the servos, for USB', netForUsb('ESP:VIN')!==netForUsb('LM:OUT+')&&['HC:Vcc','L298:+5V'].every(e=>netForUsb(e)===netForUsb('ESP:VIN'))],
+ ['The servos get no battery power without the LM2596', ['SV1:red','SV2:red','SV3:red'].every(e=>net(e)!==net(NETS['Batteries 7.4V']))],
+ ['Every signal goes to the pin the program uses', Object.entries(PINS).every(([a,b])=>net(a)===net('ESP:'+b))],
+ ['Echo reaches D19 only through the 470Ω resistor', net('HC:Echo')!==net('ESP:D19')&&net('F12')===net('HC:Echo')&&net('H17')===net('ESP:D19')],
+ ['No hole or pin is used twice, except IN+ and IN−, which hold two wires each', (()=>{ const twice=ends.filter((e,i)=>ends.indexOf(e)!==i); return twice.sort().join()===['LM:IN+','LM:IN−'].sort().join(); })()],
+ ['Every hole exists on your breadboard', ends.filter(e=>!isT(e)).every(e=>{ const m=e.match(/^(..?)(\d+)$/); return /^[LR]/.test(e) ? LANE_ROWS.includes(+e.slice(2))&&+e.slice(2)<32 : m&&+e.slice(1)<=63; })],
+ ['D12, EN, TX0 and RX0 stay empty', ['D12','EN','TX0','RX0'].every(p=>!ends.includes('ESP:'+p))]
+];
+
+// ---------- drawing ----------
+const tx=(x,y,s,o={})=>`<text x="${x}" y="${y}" font-size="${o.z||15}" font-weight="${o.w||600}" text-anchor="${o.a||'start'}" fill="${o.f||'#fff'}"${o.t?` transform="rotate(${o.t} ${x} ${y})"`:''}>${s}</text>`;
+const box=(x,y,w,h,f,r=9)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}"/>`, disc=(x,y,r,f)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`;
+function board(){
+  const top=R(-.6), H=R(64.55)-top, slab=(a,b)=>`<rect x="${X(a)}" y="${top}" width="${G*(b-a)}" height="${H}" rx="5" fill="#fafbfb" stroke="#b4bdc5"/>`; let o='';
+  o+=box(X(4.9),top+9,G*1.3,H-18,'#dfe4e8',0)+slab(-5.55,-1.75)+slab(-1.45,5.1)+slab(6,12.6)+slab(12.6,16.3);
+  for (const [r,b] of [[-5,-2.25],[13.1,15.85]]) { for (const [y1,y2] of [[1.65,30.6],[32.5,61.6]]) o+=`<path d="M${X(r)} ${R(y1)}V${R(y2)}" stroke="#e0559a" stroke-width="2.5"/><path d="M${X(b)} ${R(y1)}V${R(y2)}" stroke="#2f9fdc" stroke-width="2.5"/>`;
+    for (const y of [.5,63]) o+=tx(X(r)+4,R(y)+7,'+',{f:'#e0559a',z:20,a:'middle'})+tx(X(b)-5,R(y)+7,'−',{f:'#2f9fdc',z:20,a:'middle'}); }
+  for (const r of Object.keys(PRINTED)) o+=`<rect x="${X(-.5)}" y="${R(+r)-8}" width="${G*5}" height="16" rx="8" fill="#ffd54a" opacity=".5"/>`;
+  const hole=(x,y)=>`<rect x="${x-3}" y="${y-3}" width="6" height="6" rx="1" fill="#59636d"/>`;
+  for (const k in COL) for (let r=1;r<=63;r++) o+=hole(X(COL[k]),R(r));
+  for (const k in LANE) for (const r of LANE_ROWS) o+=hole(X(LANE[k]),R(r));
+  [...'JIHGF','','','E','D','C','B','A'].forEach((l,i)=>{ if (l) o+=tx(X(i),R(0)+4,l,{f:'#4d5862',z:11,a:'middle'}); });
+  for (const [n,r] of NUM_L) o+=tx(X(-.85),R(r)+4,n,{f:'#2d3841',z:11,a:'middle',t:-90});
+  for (const [n,r] of NUM_R) o+=tx(X(11.95),R(r)+4,n,{f:'#2d3841',z:11,a:'middle',t:90});
+  return o+tx(X(5.5),R(66),'Breadboard',{f:'#17212b',z:20,a:'middle',w:700});
+}
+const usedT=new Set(ends.filter(isT));
+const part=(c,s,label='')=>`<g class="part" data-c="${c}"><g filter="url(#sh)">${s}</g>${label}</g>`, gold='#e8bf4a';
+const ln=(d,c,w,x='')=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" ${x}/>`, name=(x,y,s,a='start')=>tx(x,y,s,{f:'#17212b',z:19,w:700,a});
+const pad=k=>{ const [x,y]=T[k]; return disc(x,y,6.5,usedT.has(k)?gold:'#9aa3ab')+disc(x,y,2.6,'#2a2f34'); };
+const mount=(x,y,q=8,bg='#fff')=>disc(x,y,q+3,'#d9a878')+disc(x,y,q,bg), smd=(x,y,w,h,f='#15181b')=>box(x-3,y,w+6,h,'#c8ced3',1)+box(x,y,w,h,f,1);
+const can=(x,y,q)=>disc(x,y,q+2,'#8d969d')+disc(x,y,q,'url(#metal)')+`<path d="M${x-q*.82} ${y-q*.57}A${q} ${q} 0 0 1 ${x+q*.82} ${y-q*.57}Z" fill="#24282c"/>`;
+const screw=(x,y,q=9)=>disc(x,y,q,'#dfe4e8')+`<path d="M${x-q*.6} ${y}h${q*1.2}M${x} ${y-q*.6}v${q*1.2}" stroke="#6c7780" stroke-width="2.5"/>`;
+let s=`<defs><linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f6f7"/><stop offset=".5" stop-color="#c2c9ce"/><stop offset="1" stop-color="#8f989f"/></linearGradient>
+<linearGradient id="tube" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f989f"/><stop offset=".35" stop-color="#f4f6f7"/><stop offset="1" stop-color="#7e878e"/></linearGradient>
+<linearGradient id="cellP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b4fc4"/><stop offset=".35" stop-color="#b09af5"/><stop offset="1" stop-color="#5a3fb0"/></linearGradient>
+<linearGradient id="yel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe04d"/><stop offset="1" stop-color="#e0a800"/></linearGradient>
+<radialGradient id="glass"><stop offset="0" stop-color="#05070a"/><stop offset=".55" stop-color="#10161d"/><stop offset=".8" stop-color="#5d7088"/><stop offset="1" stop-color="#0c0f13"/></radialGradient>
+<pattern id="mesh" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 0H5M0 0V5" stroke="#59616a" stroke-width="1"/></pattern>
+<filter id="sh" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-opacity=".28"/></filter></defs>`+board();
+// ESP32
+{ let o=box(540,18,230,502,'#16191c',14)+mount(566,42,9)+mount(744,42,9)+box(608,22,94,220,'#22272b',3)+ln('M616 66V32h12v26h12V32h12v26h12V32h12v26h12V32h8','#8a7a45',3);
+  for (let i=0;i<13;i++) o+=box(603,88+12*i,6,6,'#c8ced3',1)+box(701,88+12*i,6,6,'#c8ced3',1);
+  for (let i=0;i<7;i++) o+=box(616+12*i,248,6,7,'#c8ced3',1);
+  o+=box(610,76,90,168,'#3a4046',4)+box(612,78,86,164,'#2b3035',3)+tx(655,132,'ESP-32',{a:'middle',z:20,f:'#e4e8eb',w:700})+tx(655,164,'Wi-Fi + BT',{a:'middle',z:12,f:'#c3cad0'})+tx(655,184,'SoC Inside',{a:'middle',z:11,f:'#c3cad0'})+`<circle cx="622" cy="230" r="3" fill="none" stroke="#c3cad0"/>`;
+  for (let i=0;i<6;i++) o+=smd(618+13*i,266,6,16);
+  o+=smd(616,296,24,12,'#d9a02a')+smd(668,296,8,14)+smd(686,296,8,14)+box(614,326,30,40,'#0b0d0f',2)+box(606,334,9,24,'#c8ced3',1)+[0,1,2].map(i=>box(644,329+13*i,9,7,'#c8ced3',1)).join('')
+   +box(664,326,34,34,'#c8ced3',1)+box(667,329,28,28,'#0b0d0f',1)+[0,1,2,3,4].map(i=>smd(612+17*i,388,8,10)).join('');
+  for (const [x,l] of [[584,'EN'],[726,'BOOT']]) o+=box(x-17,474,34,28,'#c8ced3',3)+disc(x,488,8,'#1b1f22')+tx(x,469,l,{a:'middle',z:11,f:'#e4e8eb'});
+  o+=box(625,478,60,50,'url(#metal)',4)+box(632,512,46,9,'#4d565d',3)+tx(655,494,'USB',{a:'middle',f:'#20262c',z:13})+tx(655,507,'stays empty',{a:'middle',f:'#20262c',z:9.5});
+  for (const [L,x,a,d] of [[LEFT,560,'start',11],[RIGHT,750,'end',-11]]) L.forEach((l,i)=>{ const k='ESP:'+(l==='GND'?`GND (beside ${x<600?'VIN':'3V3'})`:l), u=usedT.has(k); o+=pad(k)+tx(x+d,87+26*i,l,{a,f:u?'#fff':'#8b949c',w:u?700:400,z:14.5}); });
+  s+=part('ESP',o); }
+// camera, turned on its side
+{ let o=box(18,44,272,474,'#1c3a94',6)+[[42,68],[277,505],[42,494]].map(q=>mount(...q,7,'#fff')).join('')+`<rect x="192" y="64" width="74" height="${422}" fill="none" stroke="#dfe6f5" stroke-width="2"/>`
+  +box(60,214,106,132,'#15181b',10)+box(96,352,28,34,'#15181b',12)+disc(110,372,6,'#3a4046')+box(98,176,24,34,'#15181b',12)+disc(112,280,57,'#1b1f22')+disc(112,280,51,'#2a2f34')+disc(112,280,40,'#0f1214')+disc(112,280,28,'url(#glass)')+disc(102,270,4.5,'#dfe9f5')
+  +tx(34,280,'OV7670',{a:'middle',t:90,z:17,w:700})+tx(34,130,'2017/3/15',{a:'middle',t:90,z:12});
+  for (const l of CTOP) { const [x,y]=T['CAM:'+l]; o+=pad('CAM:'+l)+tx(l==='RET'?x+10:x-10,l==='RET'?y+5:y-9,l,{w:700,z:13,a:l==='RET'?'start':'end'}); }
+  for (const l of CBOT) { const [x,y]=T['CAM:'+l]; o+=pad('CAM:'+l)+tx(x-22,y+5,l,{w:700,z:13.5,a:'end'}); }
+  s+=part('CAM',o,name(18,34,'Camera')); }
+// distance sensor
+{ let o=box(1385,14,235,122,'#12306b',5)+[1393,1612].flatMap(x=>[mount(x+(x<1500?4:-4),25,4)]).join('')+box(1473,20,60,22,'url(#metal)',12)+tx(1503,58,'HC-SR04',{a:'middle',z:12.5,f:'#dfe6f5'});
+  for (const x of [1423,1582]) o+=disc(x,76,37,'url(#metal)')+disc(x,76,33,'#aab2b9')+disc(x,76,31,'#23272b')+disc(x,76,31,'url(#mesh)')+disc(x,76,10,'#3f474e');
+  o+=box(1456,122,94,24,'#f3f1e8',3)+`<rect x="1456" y="122" width="94" height="24" rx="3" fill="none" stroke="#bdb9a8"/>`;
+  for (const l of ['Vcc','Trig','Echo','Gnd']) { const [x,y]=T['HC:'+l]; o+=`<text transform="translate(${x+5} ${y-15}) rotate(-90)" font-size="13" font-weight="700" fill="#fff" stroke="#12306b" stroke-width="4" paint-order="stroke">${l}</text>`+pad('HC:'+l); }
+  s+=part('HC',o,name(1385,6,'Distance sensor')); }
+// servos
+for (const n of [1,2,3]) { const y=566+80*n; let o='';
+  for (const [i,c] of [[0,'#ef7d1a'],[1,'#d32f2f'],[2,'#6d4c41']]) o+=ln(`M524 ${y+18+6*i}C548 ${y+18+6*i} 548 ${y+4+16*i} 572 ${y+4+16*i}`,c,5);
+  o+=box(446,y-11,9,62,'#2f55b5',2)+box(434,y-5,96,50,'#4468c9',5)+box(434,y-5,96,12,'#7d9ae6',5)+box(420,y+1,16,32,'#3a5cc0',4)+box(411,y+10,10,14,'#eef1f3',3)+box(403,y-8,9,50,'#f7f8f9',4)+disc(407,y+17,3,'#aeb6bd');
+  o+=box(464,y+1,60,40,'#17130a',2)+`<rect x="465.500" y="${y+2.5}" width="57" height="37" fill="none" stroke="${gold}"/>`+tx(494,y+13,'TOWER PRO',{a:'middle',z:8.5,f:gold})+box(468,y+16,52,12,gold,1)+tx(494,y+25,'Micro Servo 9g',{a:'middle',z:7,f:'#17130a'})+tx(494,y+37,'SG90',{a:'middle',z:9,f:gold,w:700});
+  o+=box(566,y-7,82,54,'#1b1f22',4)+['orange','red','brown'].map(l=>pad(`SV${n}:${l}`)+tx(628,T[`SV${n}:${l}`][1]+5,l,{a:'end',z:14,w:700})).join('');
+  s+=part('SV'+n,o,name(394,y+18,'Servo '+n,'end')+tx(394,y+37,'gate',{a:'end',f:'#54616e',w:400,z:15})); }
+// batteries: two 18650 cells, one after the other. Drawn with the wires on the right.
+{ let o=box(56,874,284,170,'#1b1f22',10)+ln('M64 918V1000','#c8ced3',5);
+  for (const [y,right] of [[882,true],[964,false]]) { const x=right?104:92, s=right?70:300;
+    o+=box(66,y,264,72,'#0c0e10',5)+box(x,y+8,204,56,'url(#cellP)',5)+box(right?308:82,y+26,10,20,'url(#metal)',2)+ln(`M${right?298:102} ${y+9}v54`,'#4a3596',2.5)+ln(`M${s} ${y+16}l5 40l5 -40l5 40l5 -40l5 40l5 -40`,'#c8ced3',2.5)
+      +tx(x+102,y+34,'EFCELL 18650',{a:'middle',z:17,f:'#170d33',w:700})+tx(x+102,y+53,'3.7V, 2000 mAh',{a:'middle',z:13,f:'#170d33'})+tx(right?284:116,y+43,'+',{a:'middle',z:22,f:'#170d33',w:700})+tx(right?118:282,y+43,'−',{a:'middle',z:22,f:'#170d33',w:700}); }
+  o+=['red +','black −'].map(l=>disc(...T['BAT:'+l],6,l==='red +'?'#d32f2f':'#111')).join('');
+  s+=part('BAT',o,name(56,862,'Battery holder, 7.4V')+tx(350,887,'red +',{z:15,f:'#17212b'})+tx(350,959,'black −',{z:15,f:'#17212b'})); }
+// LM2596
+{ let o=box(428,884,214,96,'#1d4f9e',3)+mount(484,964,5)+mount(590,900,5)+can(480,926,18)+can(596,940,20)
+  +box(508,924,46,44,'#23272b',5)+`<circle cx="531" cy="946" r="17" fill="none" stroke="#8a5a2b" stroke-width="5"/>`+disc(531,946,8,'#3a4046')+box(510,890,40,24,'#0f1214',2)+[0,1,2,3,4].map(i=>box(512+8*i,914,4,7,'#c8ced3',0)).join('')
+  +box(556,888,22,30,'#2f7fe0',2)+disc(567,894,4.5,gold)+ln('M564 894h6','#6b4d10',1.5)
+  +['IN+','IN−','OUT+','OUT−'].map(l=>{ const [x,y]=T['LM:'+l], a=x<500, up=y<930; return box(x-9,y-9,18,18,'#d5dade',2)+pad('LM:'+l)+tx(a?x-8:x+8,up?y+24:y-14,l,{a:a?'start':'end',z:13,w:700}); }).join('');
+  s+=part('LM',o,tx(536,979,'LM2596',{a:'middle',z:11})); }
+// L298N, turned so that its inputs face the breadboard
+{ let o=box(428,1008,214,212,'#b01e22',5)+[[442,1022],[442,1206],[560,1022]].map(q=>mount(...q,6)).join('');
+  o+=box(438,1052,50,124,'#0f1214',2)+[0,1,2,3,4,5].map(i=>box(434,1054+21*i,40,12,'#2a2f34',1)).join('')+box(488,1062,12,104,'#23272b',1)+[0,1,2,3,4,5,6].map(i=>box(500,1066+14*i,12,4,'#c8ced3',0)).join('');
+  o+=can(540,1078,20)+can(540,1160,20)+box(522,1110,34,24,'#0f1214',2)+box(556,1114,8,16,'#c8ced3',1);
+  for (const [y,l] of [[1010,['OUT4','OUT3']],[1192,['OUT1','OUT2']]]) o+=box(454,y,62,28,'#1f6fc0',3)+[470,500].map(x=>screw(x,y===1010?1022:1208,8)).join('')+l.map((k,i)=>tx(470+30*i,y===1010?1050:1188,k,{a:'middle',z:10.5})).join('');
+  o+=box(622,1019,18,94,'#111',2); [['ENB',1030],['IN4',1044],['IN3',1058],['IN2',1072],['IN1',1086],['ENA',1100]].forEach(([l,y])=>{ const u=usedT.has('L298:'+l); o+=disc(634,y,5,u?gold:'#9aa3ab')+tx(618,y+4.500,l,{a:'end',z:12,w:u?700:400}); });
+  o+=box(608,1094,32,12,'#0b0d0f',2)+tx(604,1104,'ENA jumper on',{a:'end',z:10.5});
+  o=o.replace(/<text x="618" y="1104.5".*?<\/text>/,'');
+  o+=box(610,1118,32,74,'#1f6fc0',3)+['+5V','GND','+12V'].map(l=>screw(...T['L298:'+l],8)+tx(604,T['L298:'+l][1]+5,l,{a:'end',z:13,w:700})).join('');
+  o+=disc(617,1206,3.5,gold)+disc(629,1206,3.5,gold)+tx(607,1210,'5V jumper off',{a:'end',z:11});
+  s+=part('L298',o,name(428,1262,'L298N motor board')); }
+// yellow motor
+{ let o=box(78,1121,20,18,'url(#yel)',3)+disc(86,1130,4,'#fff')+box(94,1092,176,76,'url(#yel)',10)+box(268,1100,28,60,'#e9d36a',3)+box(294,1100,42,60,'url(#tube)',4)+box(334,1106,12,48,'#1b1f22',3)+box(276,1112,56,36,'#fbfbf0',3).replace('/>',' opacity=".55"/>')+[[254,1104],[254,1156]].map(q=>screw(...q,6)).join('');
+  o+=disc(150,1130,44,'#17191b'); for (let i=0;i<20;i++) { const a=i*Math.PI/10; o+=ln(`M${150+31*Math.cos(a)} ${1130+31*Math.sin(a)}L${150+39*Math.cos(a)} ${1130+39*Math.sin(a)}`,'#e8b400',4); }
+  o+=disc(150,1130,12,'#f4f5f6')+box(141,1125,18,10,'#dfe3e6',2)+['red','white'].map(l=>disc(...T['MOT:'+l],5,l==='red'?'#d32f2f':'#f4f5f6')+`<circle cx="352" cy="${T['MOT:'+l][1]}" r="5" fill="none" stroke="#17212b"/>`).join('');
+  s+=part('MOT',o,name(94,1196,'Yellow motor')); }
+s+=[['How the breadboard is joined',700],['The five holes left of the middle gap, in',400],['one row, are joined. Each + and − lane is',400],['joined lengthwise.',400],['"Row under 25" is the first row of holes',400],['below the printed 25, on the left half.',400],['The yellow strips are the rows in use.',400]].map((l,i)=>tx(1345,850+i*24,l[0],{f:i?'#54616e':'#17212b',w:l[1],z:16})).join('');
+s+='<g id="glow"></g><g id="wires">'+W.map((w,i)=>{ const [a,b]=[at(w.from),at(w.to)]; let o=`<g class="wire" data-i="${i}">`;
+  if (w.r) { const x=a[0], y=(a[1]+b[1])/2; o+=`<path d="${w.d}" stroke="#6f7a83" stroke-width="2.4"/><path d="M${x-7} ${y-16}q0 -5 7 -5t7 5v5q-2 2 -2 5v12q0 3 2 5v5q0 5 -7 5t-7 -5v-5q2 -2 2 -5v-12q0 -3 -2 -5Z" fill="#e3c08c" stroke="#8a6a3a"/>`+w.r.map((c,j)=>`<rect x="${x-6}" y="${y-13+8*j}" width="12" height="4" fill="${c}"/>`).join(''); }
+  else o+=`<path d="${w.d}" fill="none" stroke="${['#fff','#cfd8dc'].includes(w.c)?'#5f6b75':'#fff'}" stroke-width="5.6" stroke-linejoin="round"/><path d="${w.d}" fill="none" stroke="${w.c}" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>`;
+  for (const e of [w.from,w.to]) if (!isT(e)) o+=`<circle cx="${at(e)[0]}" cy="${at(e)[1]}" r="4" fill="${w.r?'#6f7a83':w.c}" stroke="#17212b"/>`;
+  return o+'</g>'; }).join('')+'</g><g id="marks"></g>';
+const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)], dia=$('#dia'); dia.innerHTML=s;
+
+// ---------- view: zoom and pan ----------
+const stage=$('.stage'), now=$('#now'), tip=$('#tip'), wide=matchMedia('(min-width:981px)'), calm=matchMedia('(prefers-reduced-motion:reduce)');
+const BOX=Object.fromEntries($$('.part').map(e=>{ const b=e.getBBox(); return [e.dataset.c,[b.x,b.y,b.x+b.width,b.y+b.height]]; }));
+let vb=[0,-60,1660,1345], frame=0, byHand=false; // byHand: the user moved the drawing since the last focus
+const setView=v=>{ vb=v; dia.setAttribute('viewBox',v.map(n=>n.toFixed(1)).join(' ')); };
+const glide=v=>{ cancelAnimationFrame(frame); if (calm.matches||document.hidden) return setView(v); const a=vb, t0=performance.now();
+  const step=t=>{ const k=Math.min(1,Math.max(0,(t-t0)/300)), e=1-(1-k)**3; setView(a.map((n,i)=>n+(v[i]-n)*e)); if (k<1) frame=requestAnimationFrame(step); }; frame=requestAnimationFrame(step); };
+const zoom=(k,px=.5,py=.5)=>{ cancelAnimationFrame(frame); byHand=true; const w=Math.min(3000,Math.max(180,vb[2]*k)), h=w*vb[3]/vb[2]; setView([vb[0]+(vb[2]-w)*px,vb[1]+(vb[3]-h)*py,w,h]); };
+const around=list=>[0,1,2,3].map(i=>Math[i<2?'min':'max'](...list.map(b=>b[i])));
+// Shows what is in focus in the free space between the buttons and the text at the bottom.
+// The ESP32 reaches nearly every part, so for it that is the full drawing.
+function fit(move=true){ byHand=false; const W0=stage.clientWidth, H0=stage.clientHeight, top=$('.tools').offsetHeight+24, low=now.hidden?14:now.offsetHeight+26, side=18;
+  const own=sel.part?comps(sel.part).map(c=>BOX[c]):[], full=[18,-20,1636,1266], all=isAll(sel)?[full]:[...own,...active().map(w=>around(LINES[W.indexOf(w)].map(p=>[...p,...p])))];
+  const m=isAll(sel)?0:28, scale=b=>Math.max((b[2]-b[0]+2*m)/(W0-2*side),(b[3]-b[1]+2*m)/(H0-top-low)), seen=around(all), b=scale(seen)>.9*scale(full)?full:seen, k=Math.max(scale(b),.5);
+  const v=[(b[0]+b[2])/2-W0*k/2,(b[1]+b[3])/2-(top+(H0-top-low)/2)*k,W0*k,H0*k]; move?glide(v):(cancelAnimationFrame(frame),setView(v)); }
+$('#zin').onclick=()=>zoom(.75); $('#zout').onclick=()=>zoom(1.33); $('#all').onclick=()=>pick({}); $('#back').onclick=()=>{ pick(sel.from); if ($('#back').hidden) $('#all').focus(); };
+dia.addEventListener('wheel',e=>{ e.preventDefault(); const b=dia.getBoundingClientRect(); zoom(e.deltaY>0?1.12:.89,(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height); hover(); },{passive:false});
+
+// ---------- what is under the pointer ----------
+const LINES=W.map(w=>{ let [x,y]=at(w.from); const b=at(w.to), out=[[x,y]]; for (const [,c,n] of w.p.matchAll(/([HV])([-\d.]+)/g)) { if (c==='H') x=+n; else y=+n; out.push([x,y]); } if (w.p) out.push([b[0],y]); return [...out,b]; });
+const gap=([x,y],l)=>Math.min(...l.slice(1).map((b,i)=>{ const a=l[i], dx=b[0]-a[0], dy=b[1]-a[1], t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1))); return Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy); }));
+// The nearest wire that can be seen wins, so nobody has to hit a thin line exactly. Then the part. {} is an empty spot.
+function under(e,touch){ const r=dia.getBoundingClientRect(), k=vb[2]/r.width, p=[vb[0]+(e.clientX-r.left)*k,vb[1]+(e.clientY-r.top)*k], c=Object.keys(BOX).find(c=>{ const b=BOX[c]; return p[0]>=b[0]&&p[1]>=b[1]&&p[0]<=b[2]&&p[1]<=b[3]; });
+  let best=k*(c?5:touch?14:9), wire=null; for (const w of new Set([...active(),...listed()])) { const i=W.indexOf(w), d=gap(p,LINES[i]); if (d<best) { best=d; wire=i; } }
+  return wire!=null?{wire}:c?{part:unit(c)}:{}; }
+function hover(e){ const q=e?under(e):{}, back=!isAll(q)&&same(q,sel); dia.classList.toggle('in',!isAll(q)&&!back); dia.classList.toggle('out',back); tip.hidden=isAll(q);
+  $('#glow').innerHTML=q.wire!=null?`<path d="${W[q.wire].d}" fill="none" stroke="#ffb300" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" opacity=".6"/>`:q.part&&!back?outline(q.part,.6):'';
+  if (isAll(q)) return; tip.textContent=back?'Click to go back':q.part?title(q.part):plain(W[q.wire]);
+  const r=stage.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top; tip.style.transform=`translate(${Math.max(4,Math.min(x+14,r.width-tip.offsetWidth-6))}px,${y+tip.offsetHeight+26>r.height?y-tip.offsetHeight-10:y+20}px)`; }
+let drag=null, moved=false, touch=false;
+dia.addEventListener('pointerdown',e=>{ if (e.button) return; touch=e.pointerType==='touch'; cancelAnimationFrame(frame); drag=[e.clientX,e.clientY,...vb]; moved=false; });
+addEventListener('pointermove',e=>{ if (!drag) return; const k=vb[2]/dia.clientWidth, dx=e.clientX-drag[0], dy=e.clientY-drag[1]; if (moved||Math.abs(dx)+Math.abs(dy)>5) { moved=byHand=true; hover(); dia.classList.add('drag'); setView([drag[2]-dx*k,drag[3]-dy*k,vb[2],vb[3]]); } });
+for (const n of ['pointerup','pointercancel']) addEventListener(n,()=>{ drag=null; dia.classList.remove('drag'); });
+dia.addEventListener('pointermove',e=>{ if (!drag&&e.pointerType!=='touch') hover(e); }); dia.addEventListener('pointerleave',()=>hover());
+// The second half of a double click is ignored: it would undo the first half.
+dia.addEventListener('click',e=>{ if (moved||e.detail>1) return; const q=under(e,touch); if (!isAll(q)) choose(q); else if (!isAll(sel)) pick(sel.from||{}); });
+addEventListener('keydown',e=>{ if (e.key==='Escape'&&!isAll(sel)) pick(sel.from||{}); });
+
+// ---------- focus ----------
+const KEY='bin-wires-without-usb'; let done={}; try { done=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('bin-wires-battery')||'{}'); } catch {} // starts with the ticks of the guide with USB
+const id=w=>w.from+'>'+w.to, save=()=>{ try { localStorage.setItem(KEY,JSON.stringify(done)); } catch {} progress(); };
+const progress=()=>{ const n=W.filter(w=>done[id(w)]).length; $('#count').textContent=`${n} of ${W.length} connections ticked`; $('#bar').value=n/W.length; };
+// sel is {} for everything, or one of {part}, {net}, {wire}. sel.from is where one step back leads.
+let sel={};
+const OWN={esp:['ESP'],cam:['CAM'],hc:['HC'],sv:['SV1','SV2','SV3'],bat:['LM','BAT'],mot:['L298','MOT']};
+const isAll=q=>!q||q.wire==null&&!q.part&&!q.net, same=(a,b)=>a.wire===b.wire&&a.part===b.part&&a.net===b.net;
+const comps=p=>OWN[p]||[p], groupOf=p=>OWN[p]?p:Object.keys(OWN).find(g=>OWN[g].includes(p)), unit=c=>OWN[groupOf(c)].length>1?c:groupOf(c), title=p=>P[p]?.n||PART[p];
+const touches=w=>[w.from,w.to].filter(isT).map(e=>e.split(':')[0]);
+// A wire that only joins breadboard rows belongs to the first part of its group.
+const listOf=q=>q.net?W.filter(w=>!w.r&&net(w.from)===net(NETS[q.net])):q.part?W.filter(w=>{ const own=comps(q.part), t=touches(w), home=OWN[w.g]; return t.some(c=>own.includes(c))||!t.some(c=>home.includes(c))&&own.includes(home[0]); }):W;
+const listed=()=>sel.wire==null?listOf(sel):listOf(isAll(sel.from)?{part:W[sel.wire].g}:sel.from), active=()=>sel.wire==null?listOf(sel):[W[sel.wire]];
+const outline=(p,o=1)=>comps(p).map(c=>{ const b=BOX[c]; return `<rect x="${b[0]-7}" y="${b[1]-7}" width="${b[2]-b[0]+14}" height="${b[3]-b[1]+14}" rx="12" fill="none" stroke="#ffb300" stroke-width="5" opacity="${o}"/>`; }).join('');
+const says=w=>w.r?`${w.val} resistor from ${nm(w.from)} to ${nm(w.to)}`:`${nm(w.from).replace(/^t/,'T')} to ${nm(w.to)}`, plain=w=>says(w).replace(/<[^>]+>/g,'');
+// Press something: focus on it. Press it again: one step back.
+function choose(q){ if (same(q,sel)) return pick(sel.from||{});
+  for (let s=sel.from;s;s=s.from) if (same(q,s)) return pick(s);
+  const home=q.wire!=null?s=>s.wire==null&&listOf(s).includes(W[q.wire]):s=>q.part&&s.part===groupOf(q.part);
+  let s=sel; while (s&&!home(s)) s=s.from; pick({...q,from:s||{}}); }
+function pick(q){ const wire=q.wire!=null; sel=q; hover(); const on=active(), near=wire?listed():[], seen=new Set([...on.flatMap(touches),...(q.part?comps(q.part):[])]), all=isAll(q), up=q.from||{}, tap=matchMedia('(hover:none)').matches;
+  $$('.wire').forEach(e=>{ const w=W[e.dataset.i]; e.classList.toggle('dim',!on.includes(w)&&!near.includes(w)); e.classList.toggle('near',!on.includes(w)&&near.includes(w)); });
+  $$('.part').forEach(e=>e.classList.toggle('dim',!all&&!seen.has(e.dataset.c)));
+  $('#marks').innerHTML=wire?[on[0].from,on[0].to].map(e=>`<circle class="ring" cx="${at(e)[0]}" cy="${at(e)[1]}" r="13" fill="none" stroke="#ffb300" stroke-width="4"/>`).join(''):q.part?outline(q.part):'';
+  now.hidden=all; now.innerHTML=all?'':wire?says(on[0])+(on[0].note?`<small>${on[0].note}</small>`:''):`<b>${q.net||title(q.part)}</b>, ${on.length} wires<small>${tap?'Tap':'Click'} a wire to follow it. ${tap?'Tap':'Click'} ${q.part?`the same part again or an empty spot`:'an empty spot'}${tap?'':', or press Esc,'} to go back.</small>`;
+  const back=$('#back'); back.hidden=isAll(up); back.textContent=isAll(up)?'':`← Back to ${up.net||title(up.part)}`; back.className='exit'; $('#all').className=!all&&isAll(up)?'exit':''; $('#all').textContent=!all&&isAll(up)?'← Show everything':'Show everything';
+  const ctx=wire&&isAll(up)?{part:on[0].g}:wire?up:q; $$('#parts button').forEach(b=>{ const g=b.dataset.g; b.setAttribute('aria-pressed',g?q.part===g:all); b.classList.toggle('in',!!g&&q.part!==g&&!!ctx.part&&groupOf(ctx.part)===g); });
+  $$('#nets button').forEach(b=>{ b.setAttribute('aria-pressed',q.net===b.dataset.n); b.classList.toggle('in',!q.net&&ctx.net===b.dataset.n); });
+  panel(); fit();
+  if (wide.matches) { const a=$('aside'); if (wire) $(`#info button[data-i="${q.wire}"]`)?.scrollIntoView({block:'nearest'}); else a.scrollTop=Math.min(a.scrollTop,$('#info').offsetTop-70); } }
+const rows=list=>`<ul class="list">${list.map(w=>{ const i=W.indexOf(w); return `<li><input type="checkbox" id="k${i}" data-i="${i}" aria-label="Connected"${done[id(w)]?' checked':''}><button data-i="${i}" aria-pressed="${sel.wire===i}"><span class="sw" style="background:${w.c}"></span><span>${w.r?`<b>${w.val}</b> resistor: `:''}${nm(w.from).replace(/^t/,'T')} to ${nm(w.to)}</span></button></li>`; }).join('')}</ul>`;
+function panel(){ let h=''; const c=sel.wire==null||isAll(sel.from)?sel:sel.from, g=c.net?'':c.part||(sel.wire!=null?W[sel.wire].g:'');
+  if (c.net) h=`<div class="card"><h2>${c.net}</h2><p class="soft">Everything that is joined to ${c.net==='Ground'?'ground':'this supply'}.</p>${rows(listOf(c))}</div>`;
+  else if (g) { const p=P[groupOf(g)], own=OWN[groupOf(g)], text=JSON.stringify(p), used=[...new Set([...text.matchAll(/\[(\d+)\]/g)].map(m=>+m[1]))];
+    h=`<div class="card"><h2>${title(g)}</h2><p>${p.job}</p>${own.length>1?`<div class="row">${own.map(k=>`<button data-c="${k}" aria-pressed="${sel.part===k}"${c.part===k&&sel!==c?' class="in"':''}>${PART[k]}</button>`).join('')}</div>`:''}<table>${p.need.map(r=>`<tr><th>${r[0]}</th><td>${cite(r[1])}</td></tr>`).join('')}</table></div>${p.steps?`<div class="card"><h3 style="margin-top:0">Set the LM2596 before the servos and the chip get power</h3><ol>${p.steps.map(c=>`<li>${cite(c)}</li>`).join('')}</ol></div>`:''}<div class="card"><h3 style="margin-top:0">Its wires</h3>${rows(listOf({part:g}))}</div><div class="card"><h3 style="margin-top:0">Take care</h3><ul>${p.care.map(c=>`<li>${cite(c)}</li>`).join('')}</ul>${p.un?`<h3>Not confirmed yet</h3><ul>${p.un.map(c=>`<li>${cite(c)}</li>`).join('')}</ul>`:''}${used.length?`<h3>Sources</h3><ul>${used.map(n=>`<li>[${n}] <a href="${SRC[n][1]}" target="_blank" rel="noopener">${SRC[n][0]}</a></li>`).join('')}</ul>`:''}</div>`; }
+  else h=`<div class="warn"><b>Unplug USB and take the batteries out</b> before you touch a wire. Never use USB and the batteries together with this wiring.</div>
+   <div class="card"><h2>What changes</h2><p>If everything is connected as in the guide with USB, <b>only one wire is new</b>: from the row under 25 to the left + lane. It takes the 5V of the LM2596 to the chip.</p><button data-i="${W.indexOf(FROM_LM)}">Show the new wire</button></div>
+   <div class="card"><h2>How to use this page</h2><ul><li>Press <b>Next wire</b> to go through every wire in order. Yellow rings mark both ends.</li><li>Press a part or a wire, here or in the drawing, to see only that. Press another one to switch to it.</li><li>To go back, press the same one again, press an empty spot, or press <b>Esc</b>.</li><li>Tick a wire when it is connected. This browser remembers the ticks.</li><li>Scroll to zoom and drag to move.</li></ul></div>
+   <div class="card"><h2>Where the power comes from</h2><table><tr><th>Batteries, 7.4V</th><td>Yellow motor, through the red motor board, and the LM2596</td></tr><tr><th>LM2596, 5V</th><td>The three servos, the chip, the distance sensor, and the motor board's own electronics</td></tr><tr><th>Chip, 3.3V</th><td>Camera</td></tr><tr><th>Joined</th><td>All grounds</td></tr></table></div>
+   <div class="card"><h2>Turn it on in this order</h2><ol><li>Take the <b>5V jumper off</b> the motor board.</li><li>Check <b>3.3V</b> and <b>DGND</b> on the camera. Nothing goes on D12, EN, TX0 or RX0.</li><li><b>Set the LM2596 to 5.0V</b> before the servos and the chip get power. Press <b>Batteries and LM2596</b> above for the steps.</li><li><b>USB stays unplugged.</b></li><li>Turn on the hotspot, see below.</li><li>Keep your fingers away from the motor and the servos, because they may move for a moment. Put the <b>batteries</b> in. The chip starts at once.</li></ol></div>
+   <div class="card"><h2>Connect over your hotspot</h2><div class="warn"><b>First test Wi-Fi with the USB cable in</b> and the batteries out. Leave the new wire out until the top of the web app says that the chip is on the hotspot. Until then, use the <a href="wiring-guide.html">guide with USB</a>.</div><ol><li>On the iPhone, open <b>Settings, Personal Hotspot</b>. Turn on <b>Allow Others to Join</b> ${cite('[32]')}.</li><li>Turn on <b>Maximize Compatibility</b> too, if you see it. The hotspot then uses 2.4 GHz ${cite('[33]')}, the only Wi-Fi that the chip knows ${cite('[1]')}. On an Android phone, choose the 2.4 GHz band.</li><li>The name must be exactly <b>Haider</b>, with a capital H. An iPhone uses its own name: <b>Settings, General, About, Name</b> ${cite('[32]')}.</li><li>Connect the <b>laptop</b> to Haider as well. It runs the web app and the model, so it has to stay on.</li><li>Stay on the Personal Hotspot screen until the chip has joined ${cite('[32]')}.</li></ol><p class="soft">The password of the hotspot is in smart_bin_program/wifi_settings.h on your laptop, which is not on GitHub.</p></div>
+   <div class="card"><h2>When you need USB again</h2><p>For example, to load a new program onto the chip.</p><ol><li>Take the <b>batteries out</b>.</li><li>Pull out the wire from the row under 25 to the left + lane. Otherwise USB also has to power the servos. Now everything is connected as in the <a href="wiring-guide.html">guide with USB</a>.</li><li>Plug in USB.</li><li>When you are done, unplug USB <b>first</b>. Then put the wire back, and the batteries last.</li></ol></div>
+   <div class="card"><h2>Not in the drawing</h2><p>The screen, which you removed, and the four capacitors. Guides suggest a capacitor of at least 470µF for servos <a href="${SRC[25][1]}" target="_blank" rel="noopener">[25]</a>. Yours are smaller, so they stay out at first.</p><p><b>If the chip restarts when a servo moves:</b> put your 100µF capacitor between the left + lane and the left − lane, with the striped side to −. Only do that if 10V or more is printed on it. If the chip still restarts, you need one of 470µF, 10V or more.</p></div>
+   <div class="card"><h2>Automatic checks</h2><p class="soft">These check the plan. They cannot see your real wires.</p><ul class="list">${CHECKS.map(([t,k])=>`<li style="padding:6px 0"><span class="${k?'ok':'bad'}">${k?'Pass':'Fail'}</span> ${t}</li>`).join('')}</ul></div>`;
+  $('#info').innerHTML=h; }
+$('#info').addEventListener('click',e=>{ const b=e.target.closest('button'); if (!b) return; const {i,c}=b.dataset; choose(i?{wire:+i}:{part:c}); $(`#info button[data-${i?'i':'c'}="${i||c}"]`)?.focus({preventScroll:true}); });
+$('#info').addEventListener('change',e=>{ if (e.target.dataset.i) { done[id(W[e.target.dataset.i])]=e.target.checked; save(); } });
+$('#parts').innerHTML='<button data-g="">Start here</button>'+Object.entries(P).map(([k,p])=>`<button data-g="${k}">${p.n}</button>`).join('');
+$('#parts').addEventListener('click',e=>{ const b=e.target.closest('button'); if (b) b.dataset.g?choose({part:b.dataset.g}):pick({}); });
+$('#nets').innerHTML=Object.keys(NETS).map(n=>`<button data-n="${n}">${n}</button>`).join(''); $('#nets').addEventListener('click',e=>{ const b=e.target.closest('button'); if (b) choose({net:b.dataset.n}); });
+// Next and Previous stay inside the part or supply in focus. After the last wire of a part comes the next part.
+const go=d=>{ let from=sel.wire==null?sel:sel.from; const L=listOf(from), i=sel.wire==null?(d>0?0:L.length-1):L.indexOf(W[sel.wire])+d; let w=L[from.part?i:(i+L.length)%L.length];
+  if (!w) { w=W[(sel.wire+d+W.length)%W.length]; from={part:w.g}; } pick({wire:W.indexOf(w),from}); };
+$('#next').onclick=()=>go(1); $('#prev').onclick=()=>go(-1);
+progress(); pick({}); new ResizeObserver(()=>byHand?setView([vb[0],vb[1],vb[2],vb[2]*stage.clientHeight/stage.clientWidth]):fit(false)).observe(stage);
+</script>
+</body>
+</html>

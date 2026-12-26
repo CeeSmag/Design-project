@@ -1,6 +1,6 @@
 # Smart bin web app
 
-Shows the camera and the sensors, and controls the bin, over the USB cable. It runs on this computer, and only this computer can open it.
+Shows the camera and the sensors, and controls the bin, over the USB cable or over Wi-Fi. It runs on this computer, and only this computer can open it.
 
 ## Install the model, once
 
@@ -12,7 +12,7 @@ Without it the web app still works, but it cannot say what an item is.
 
 ## Start it
 
-Plug in the ESP32 and run this in the project folder:
+Plug in the ESP32, or turn on the hotspot (see [Wi-Fi](../smart_bin_program/README.md#wi-fi)), and run this in the project folder:
 
 ```bash
 python3 web_app/server.py
@@ -27,7 +27,8 @@ It needs Python 3.9 or newer with Pillow and NumPy, on Linux. The ESP32 needs [s
 | File | What it does |
 |---|---|
 | `server.py` | The web server and the API |
-| `chip.py` | Talks with the ESP32 over USB. For Wi-Fi later, only this file changes |
+| `chip.py` | Talks with the ESP32 |
+| `connection.py` | Finds the ESP32, over USB or on the hotspot, and opens the connection |
 | `sorting.py` | Notices an item by its distance and decides what it is |
 | `station.py` | The Operation station: opens the gates and runs the motor by itself |
 | `model.py` | Asks the model whether a photo shows metal, paper or plastic. To use another model, change only this file |
@@ -80,6 +81,8 @@ It shows how many of your photos are right without and with the training, and sa
 - **Stop movement** goes ahead of everything else, also while a photo is being sent.
 - The ESP32 itself switches the motor off after the time you set, 20 seconds at most. When it hears nothing from the web app for 2 seconds, it stops the motor earlier.
 - When the connection breaks, the Operation station switches itself off and stays off.
+- When a slow connection made the motor stop too early, the Operation station also switches itself off and says so.
+- Over Wi-Fi, the ESP32 only obeys a laptop with the right key. The page itself still opens only on this computer.
 - Other websites cannot send commands to the bin.
 
 ## API

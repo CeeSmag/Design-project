@@ -1,34 +1,30 @@
-"""Talks to the ESP32 over the USB cable.
+"""Talks to the ESP32, over USB or Wi-Fi.
 
-One thread does all the talking, because the cable carries one conversation at a time. Everything else
-uses the functions of the class Chip. To use Wi-Fi instead of USB later, only this file has to change.
+One thread does all the talking, because the connection carries one conversation at a time. Everything else
+uses the functions of the class Chip. connection.py finds the ESP32 and opens the connection.
 """
 import array
-import fcntl
-import glob
 import io
 import os
 import select
-import struct
 import sys
-import termios
 import threading
 import time
 import zlib
 
 from PIL import Image
 
+from connection import ChipProblem, find_connection, proof
+
 PAUSE_BETWEEN_STATUS = 0.3  # seconds, when nobody watches the live view
 LONGEST_LIVE = 1.5          # seconds of live view, then a short pause for the distance
+LIVE_WHILE_MOVING = 0.7     # the same while the motor runs, because the chip stops it when we are silent for 2 seconds
 # The limits for the moving parts. The chip has its own copy of the angle and the time in moving_parts.h, and never goes past them.
 FARTHEST_ANGLE = 45       # degrees to each side of the middle
 LONGEST_MOTOR_RUN = 20.0  # seconds. The chip says in its status how long it really allows
 OLD_MOTOR_RUN = 3.0       # seconds, for a program on the chip that does not say it
+PHOTO_HEIGHT = 240        # lines
 SLOWEST_MOTOR = 30        # percent. Much slower, the motor may only hum
-
-
-class ChipProblem(Exception):
-    """Something the person can read and act on."""
 
 
 class CameraProblem(ChipProblem):
@@ -42,14 +38,9 @@ class Request:
         self.answer = self.problem = None
 
 
-def usb_port():
-    chosen = os.environ.get("SMART_BIN_USB")
-    return chosen or next(iter(glob.glob("/dev/serial/by-id/*CP210*")), "/dev/ttyUSB0")
-
-
 class Chip:
     def __init__(self):
-        self.port = None
+        self.connection = self.port = None
         self.received = b""
         self.waiting = []                      # requests that the chip has not received yet
         self.lock = threading.Condition()      # guards everything below, and writing to the port
@@ -69,7 +60,7 @@ class Chip:
     # ---------- for the web server ----------
     def state(self):
         with self.lock:
-            return {"connected": self.connected, "problem": self.problem, **self.status}
+            return {"connected": self.connected, "problem": self.problem, "link": self.connection.name if self.connected else None, **self.status}
 
     def take_photo(self):
         """A photo without compression, as a PIL image."""
@@ -142,16 +133,17 @@ class Chip:
         request.answer, request.problem = answer, problem
         request.finished.set()
 
-    # ---------- the thread that owns the cable ----------
+    # ---------- the thread that owns the connection ----------
     def _run(self):
         while True:
             try:
-                self._open()
-                self._restart()
+                self.connection = find_connection()
+                self.port, self.received = self.connection.port, b""
+                self._begin()
                 while True:
                     self._one_round()
             except (ChipProblem, OSError, ValueError) as error:
-                text = str(error) if isinstance(error, ChipProblem) else "The USB cable was unplugged, or the connection was disturbed"
+                text = str(error) if isinstance(error, ChipProblem) else self.connection.lost if self.connection else str(error)
                 if not isinstance(error, (ChipProblem, OSError)):
                     print("Unexpected answer from the ESP32:", error, file=sys.stderr)
                 self._disconnected(text)
@@ -163,50 +155,27 @@ class Chip:
             for request in self.waiting:
                 self._finish(request, problem=text)
             self.waiting.clear()
-            if self.port is not None:
-                try:
-                    fcntl.ioctl(self.port, termios.TIOCNXCL)
-                except OSError:
-                    pass  # the cable is out
-                os.close(self.port)
-                self.port = None
+            if self.connection:
+                self.connection.close()
+                self.connection = self.port = None
             self.lock.notify_all()
         self._tell_listeners()
 
-    def _open(self):
-        try:
-            port = os.open(usb_port(), os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-        except FileNotFoundError:
-            raise ChipProblem("The ESP32 is not plugged in")
-        except PermissionError:
-            raise ChipProblem("No permission for the USB port. Your user needs to be in the group uucp or dialout")
-        except OSError:
-            raise ChipProblem("Another program is using the ESP32. Close it first")
-        self.port, self.received = port, b""
-        fcntl.ioctl(port, termios.TIOCEXCL)  # no other program can disturb the conversation
-        settings = termios.tcgetattr(port)
-        settings[0] = settings[1] = settings[3] = 0
-        settings[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
-        settings[4] = settings[5] = termios.B921600
-        termios.tcsetattr(port, termios.TCSANOW, settings)
-
-    def _reset_line(self, on):
-        value = struct.unpack("I", fcntl.ioctl(self.port, termios.TIOCMGET, b"\0" * 4))[0] & ~termios.TIOCM_DTR
-        value = value | termios.TIOCM_RTS if on else value & ~termios.TIOCM_RTS
-        fcntl.ioctl(self.port, termios.TIOCMSET, struct.pack("I", value))
-
-    def _restart(self):
-        """Restart the ESP32, so that we always begin from a known state with nothing moving."""
-        self._reset_line(True)
-        time.sleep(0.15)
-        termios.tcflush(self.port, termios.TCIFLUSH)
-        self._reset_line(False)
-        ours = False
+    def _begin(self):
+        """Wait until the ESP32 is ready. On both ways it then begins with nothing moving, and has counted no stops."""
+        self.connection.begin()
+        ours, line = False, ""
         try:
             while (line := self._line(15, starting=True)) != "READY":
                 ours = ours or line.endswith("Smart bin program")
+                if line.startswith("KEY "):  # only over Wi-Fi
+                    self._send(proof(line.split()[1]))
+                elif line == "WRONG KEY":
+                    break
         except ChipProblem:
             ours = False
+        if line == "WRONG KEY":
+            raise ChipProblem("The ESP32 has another key than this laptop. Load smart_bin_program onto it again, see README.md in that folder")
         if not ours:
             raise ChipProblem("The ESP32 does not run smart_bin_program. See README.md in that folder")
         with self.lock:
@@ -256,7 +225,7 @@ class Chip:
                 if zlib.crc32(data) == int(checksum, 16):
                     photo = self._colours(data, int(width), int(height))
                 else:
-                    problem = "The photo was damaged on its way over USB. Try again"
+                    problem = "The photo was damaged on its way. Try again"
             elif " FAIL" in line:
                 problem = "Camera: " + line.split(" FAIL", 1)[1].strip()
         if problem:
@@ -283,14 +252,15 @@ class Chip:
                         "distance": float(values["distance"]), "motor": values["motor"], "speed": int(values["speed"]),
                         "servos": [None if values[f"servo{n}"] == "off" else int(values[f"servo{n}"]) for n in (1, 2, 3)], "camera": values["camera"] == "1",
                         "stops": int(values["stops"]), "memory": int(values["memory"]),
-                        "longest": int(values["longest"]) / 1000 if "longest" in values else OLD_MOTOR_RUN}
+                        "longest": int(values["longest"]) / 1000 if "longest" in values else OLD_MOTOR_RUN,
+                        "wifi": values.get("wifi", "off")}
                     self.lock.notify_all()
         self._tell_listeners()
 
     def _show_live(self):
         """The chip sends photos until it gets its next word, which is `status` here."""
         self._send("live")
-        ends = time.time() + LONGEST_LIVE
+        ends = time.time() + (LONGEST_LIVE if self.status.get("motor", "stopped") == "stopped" else LIVE_WHILE_MOVING)
         strips, asked = {}, False
         while (line := self._line(15)) != "READY":
             if line.startswith("STRIP "):
@@ -300,8 +270,8 @@ class Chip:
                     strips = {}
                 if zlib.crc32(data) == int(checksum, 16):
                     strips[int(number)] = data
-            elif line == "LIVE OK" and sorted(strips) == [0, 1, 2, 3, 4]:
-                self._new_live_photo([strips[n] for n in range(5)])
+            elif line == "LIVE OK":
+                self._new_live_photo([strips[n] for n in sorted(strips)])
             with self.lock:
                 stopping = self.stops_sent > self.status.get("stops", 0)  # the status confirms a stop
                 motor_ended = self.status.get("motor", "stopped") != "stopped" and time.time() > self.motor_ends
@@ -315,6 +285,8 @@ class Chip:
 
     def _new_live_photo(self, strips):
         parts = [Image.open(io.BytesIO(strip)) for strip in strips]
+        if sum(part.height for part in parts) != PHOTO_HEIGHT:
+            return  # a strip was damaged on its way, the next photo comes soon
         photo = Image.new("RGB", (parts[0].width, sum(part.height for part in parts)))
         top = 0
         for part in parts:
@@ -345,7 +317,7 @@ class Chip:
             raise ChipProblem("The ESP32 stopped answering")
         data = os.read(self.port, 65536)
         if not data:
-            raise OSError("USB cable unplugged")
+            raise OSError("The other side closed the connection")
         self.received += data
 
     def _line(self, seconds, starting=False):

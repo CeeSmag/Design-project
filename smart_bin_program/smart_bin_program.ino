@@ -1,16 +1,18 @@
 // Smart bin: the program for the ESP32, with every part in it.
-// The laptop sends one word per line over USB, and test_parts.py does that for you:
+// The laptop sends one word per line, over USB or over Wi-Fi. test_parts.py does that for you over USB:
 //   distance, servos, motor, camera, bars, photo, together
 // The word voltage measures a loose wire on D12, to find a fault in a part that runs on 3.3V.
 // The web app uses these words:
 //   status, live, photo
 //   servo 1 -30            servo 1 turns to 30 degrees left of the middle. Also: servo 1 left, middle, right or off
 //   motor forward 60 1500  the motor runs forward at 60% speed for 1500 milliseconds, 20000 at most. Also: backward
-//                          It stops earlier when no word comes for 2 seconds, so keep asking for the status
+//                          It stops earlier when the laptop is silent for 2 seconds, so keep asking for the status
 //   and the single character ! at any moment, which stops all movement
+// For Wi-Fi, the name and password of the hotspot are in wifi_settings.h, see wifi_settings.example.h.
 // Wiring: see docs/wiring-guide.html. How to load this program: see README.md in this folder.
 #include "camera.h"
 #include "distance_sensor.h"
+#include "laptop_link.h"
 #include "live_photo.h"
 #include "moving_parts.h"
 #include <esp_rom_crc.h>
@@ -18,27 +20,30 @@
 const int VOLTAGE_TEST_PIN = 12;  // printed D12. No part uses it. Never more than 3.3V, and no wire on it while the ESP32 starts
 const int LAPTOP_SPEED = 921600;
 
-const int LONGEST_SILENCE = 2000;  // in milliseconds. If the laptop says nothing for this long, the motor stops
-
 bool cameraReady = false;
-unsigned long lastWord = 0;        // when the last word was finished
 int timesStopped = 0;
 
-// The laptop sends ! to stop all movement. This is also checked while a photo is being sent.
+// The laptop sends ! to stop all movement.
 bool stopIfAsked() {
-  if (Serial.peek() != '!') return false;
-  Serial.read();
+  if (laptop.peek() != '!') return false;
+  laptop.read();
   stopAllMovement();
   timesStopped++;
   return true;
 }
 
+// The same while photos are being sent. Then every sign of the laptop counts, because its next word has to wait.
+bool stopIfAskedWhileSending() {
+  if (laptop.available()) laptopIsThere();
+  return stopIfAsked();
+}
+
 // ---------- distance sensor ----------
 void testDistance() {
   float distance = measureSteadyDistanceCm();
-  if (distance == NO_ECHO) Serial.println("RESULT distance FAIL no echo");
-  else if (distance > FARTHEST_DISTANCE) Serial.println("RESULT distance OK nothing in range");
-  else Serial.printf("RESULT distance OK %.1f cm\n", distance);
+  if (distance == NO_ECHO) laptop.println("RESULT distance FAIL no echo");
+  else if (distance > FARTHEST_DISTANCE) laptop.println("RESULT distance OK nothing in range");
+  else laptop.printf("RESULT distance OK %.1f cm\n", distance);
 }
 
 // ---------- voltage of a loose wire ----------
@@ -52,30 +57,30 @@ void measureVoltage() {
     highest = max(highest, millivolts);
     delayMicroseconds(200);
   }
-  Serial.printf("RESULT voltage %.2f V, from %.2f to %.2f\n", sum / 1000.0 / READINGS, lowest / 1000.0, highest / 1000.0);
+  laptop.printf("RESULT voltage %.2f V, from %.2f to %.2f\n", sum / 1000.0 / READINGS, lowest / 1000.0, highest / 1000.0);
 }
 
 // ---------- servos ----------
 void testServos() {
   for (int servo = 0; servo < SERVO_COUNT; servo++) {
-    Serial.printf("LOOK servo %d should turn left, right, then to the middle\n", servo + 1);
+    laptop.printf("LOOK servo %d should turn left, right, then to the middle\n", servo + 1);
     for (int pulse : {SERVO_MIDDLE, SERVO_LEFT, SERVO_RIGHT, SERVO_MIDDLE}) {
       moveServo(servo, pulse);
       delay(700);
     }
   }
   stopAllMovement();
-  Serial.println("RESULT servos LOOK did all three move?");
+  laptop.println("RESULT servos LOOK did all three move?");
 }
 
 // ---------- yellow motor ----------
 void testMotor() {
-  Serial.println("LOOK the yellow motor should turn one way, stop, then turn the other way");
+  laptop.println("LOOK the yellow motor should turn one way, stop, then turn the other way");
   for (int direction : {1, 0, -1, 0}) {
     runMotor(direction);
     delay(direction ? 1500 : 700);
   }
-  Serial.println("RESULT motor LOOK did it turn both ways?");
+  laptop.println("RESULT motor LOOK did it turn both ways?");
 }
 
 // ---------- camera ----------
@@ -86,12 +91,12 @@ bool makeCameraReady() {
 
 void testCamera() {
   if (!makeCameraReady()) {
-    Serial.printf("RESULT camera FAIL %s\n", cameraProblem());
+    laptop.printf("RESULT camera FAIL %s\n", cameraProblem());
     return;
   }
   int complete = 0;
   for (int i = 0; i < 10; i++) complete += takePhoto();
-  Serial.printf("RESULT camera %s %d of 10 photos complete %s\n", complete == 10 ? "OK" : "FAIL", complete, cameraProblem());
+  laptop.printf("RESULT camera %s %d of 10 photos complete %s\n", complete == 10 ? "OK" : "FAIL", complete, cameraProblem());
 }
 
 void sendPhoto(bool colourBars) {
@@ -103,22 +108,27 @@ void sendPhoto(bool colourBars) {
     if (colourBars) showColourBars(false);
   }
   if (!complete) {
-    Serial.printf("RESULT %s FAIL %s\n", name, cameraProblem());
+    laptop.printf("RESULT %s FAIL %s\n", name, cameraProblem());
     return;
   }
   uint32_t checksum = 0;
-  for (int line = 0; line < PHOTO_HEIGHT; line++) checksum = esp_rom_crc32_le(checksum, photoLine(line), LINE_BYTES);
-  Serial.printf("PICTURE %s %d %d %d %08lx\n", name, PHOTO_WIDTH, PHOTO_HEIGHT, PHOTO_BYTES, (unsigned long)checksum);
+  static uint32_t bytes[LINE_BYTES / 4];
   for (int line = 0; line < PHOTO_HEIGHT; line++) {
-    Serial.write(photoLine(line), LINE_BYTES);
-    stopIfAsked();
+    copyPhotoLine(line, bytes);
+    checksum = esp_rom_crc32_le(checksum, (const uint8_t*)bytes, LINE_BYTES);
   }
-  Serial.printf("\nRESULT %s OK picture sent\n", name);
+  laptop.printf("PICTURE %s %d %d %d %08lx\n", name, PHOTO_WIDTH, PHOTO_HEIGHT, PHOTO_BYTES, (unsigned long)checksum);
+  for (int line = 0; line < PHOTO_HEIGHT; line++) {
+    copyPhotoLine(line, bytes);
+    if (laptop.write((const uint8_t*)bytes, LINE_BYTES)) laptopIsThere();
+    stopIfAskedWhileSending();
+  }
+  laptop.printf("\nRESULT %s OK picture sent\n", name);
 }
 
 // ---------- everything at the same time ----------
 void testTogether() {
-  Serial.println("Everything runs together for 20 seconds. Move your hand in front of the sensor.");
+  laptop.println("Everything runs together for 20 seconds. Move your hand in front of the sensor.");
   makeCameraReady();
   int photos = 0, missedPhotos = 0, echoes = 0, rounds = 0;
   for (unsigned long start = millis(); millis() - start < 20000; rounds++) {
@@ -131,29 +141,30 @@ void testTogether() {
       else missedPhotos++;
     }
     echoes += distance != NO_ECHO;
-    if (rounds % 5 == 0) Serial.printf("distance %.1f cm | photos %d\n", distance, photos);
+    if (rounds % 5 == 0) laptop.printf("distance %.1f cm | photos %d\n", distance, photos);
     delay(300);
   }
   stopAllMovement();
-  Serial.printf("RESULT together DONE %d rounds, %d echoes, %d photos, %d missed\n", rounds, echoes, photos, missedPhotos);
+  laptop.printf("RESULT together DONE %d rounds, %d echoes, %d photos, %d missed\n", rounds, echoes, photos, missedPhotos);
 }
 
 // ---------- web app ----------
 void sendStatus() {
   static const char* const DIRECTIONS[] = {"backward", "stopped", "forward"};
   float distance = measureDistanceCm();
-  Serial.printf("STATUS distance=%.1f motor=%s speed=%d stops=%d camera=%d memory=%u longest=%d", distance,
-                DIRECTIONS[motorDirection() + 1], motorSpeed(), timesStopped, cameraReady, ESP.getFreeHeap(), LONGEST_MOTOR_RUN);
+  laptop.printf("STATUS distance=%.1f motor=%s speed=%d stops=%d camera=%d memory=%u longest=%d wifi=%s", distance,
+                DIRECTIONS[motorDirection() + 1], motorSpeed(), timesStopped, cameraReady, heap_caps_get_free_size(MALLOC_CAP_8BIT), LONGEST_MOTOR_RUN,
+                laptop.wifiState());
   for (int servo = 0; servo < SERVO_COUNT; servo++) {
-    if (servoPulse(servo)) Serial.printf(" servo%d=%d", servo + 1, servoAngle(servo));
-    else Serial.printf(" servo%d=off", servo + 1);
+    if (servoPulse(servo)) laptop.printf(" servo%d=%d", servo + 1, servoAngle(servo));
+    else laptop.printf(" servo%d=off", servo + 1);
   }
-  Serial.println();
+  laptop.println();
 }
 
 void showLiveView() {
-  if (makeCameraReady()) sendLiveView(stopIfAsked);
-  Serial.printf("RESULT live %s %s\n", cameraReady ? "OK" : "FAIL", cameraProblem());
+  if (makeCameraReady()) sendLiveView(stopIfAskedWhileSending);
+  laptop.printf("RESULT live %s %s\n", cameraReady ? "OK" : "FAIL", cameraProblem());
 }
 
 bool moveAsAsked(const String& command) {
@@ -174,7 +185,7 @@ bool moveAsAsked(const String& command) {
     else if (sscanf(word, "%d", &angle) == 1) turnServo(servo - 1, angle);
     else return false;
   }
-  Serial.println("RESULT move OK");
+  laptop.println("RESULT move OK");
   return true;
 }
 
@@ -194,7 +205,7 @@ void checkWires() {
     bool pulledDown = digitalRead(wire.pin);
     pinMode(wire.pin, INPUT);
     const char* state = pulledUp && !pulledDown ? "nothing holds it" : pulledUp ? "held HIGH" : pulledDown ? "changing" : "held LOW";
-    Serial.printf("WIRE %-20s %s\n", wire.name, state);
+    laptop.printf("WIRE %-20s %s\n", wire.name, state);
   }
 }
 
@@ -204,17 +215,20 @@ void setup() {
   prepareLiveView();  // before Serial.begin, because it makes the sending buffer larger
   Serial.begin(LAPTOP_SPEED);
   delay(500);
-  Serial.println("Smart bin program");
+  laptop.println("Smart bin program");
   checkWires();
   makeCameraReady();
-  Serial.println("READY");
+  whenLaptopArrives = [] {  // like a restart: nothing moves, and the count of stops begins again
+    stopAllMovement();
+    timesStopped = 0;
+  };
+  laptop.startWiFi();
+  laptop.println("READY");
 }
 
 void loop() {
-  // The web app asks for the status all the time. When it stops asking, it or the laptop has crashed.
-  if (motorDirection() && millis() - lastWord > LONGEST_SILENCE) runMotor(0);
-  if (!Serial.available() || stopIfAsked()) return;
-  String command = Serial.readStringUntil('\n');
+  if (!laptop.hasWord() || stopIfAsked()) return;
+  String command = laptop.readStringUntil('\n');
   command.trim();
   if (command == "distance") testDistance();
   else if (command == "voltage") measureVoltage();
@@ -227,6 +241,6 @@ void loop() {
   else if (command == "status") sendStatus();
   else if (command == "live") showLiveView();
   else if (!moveAsAsked(command)) return;
-  lastWord = millis();
-  Serial.println("READY");
+  laptopIsThere();
+  laptop.println("READY");
 }

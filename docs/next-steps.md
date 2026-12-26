@@ -1,6 +1,6 @@
 # Next steps
 
-Written on 2026-12-24. The distance sensor and the camera both work. The program for the chip is in [smart_bin_program](../smart_bin_program/README.md), and the [web app](../web_app/README.md) shows and controls everything over USB.
+Written on 2026-12-24. The distance sensor and the camera both work. The program for the chip is in [smart_bin_program](../smart_bin_program/README.md), and the [web app](../web_app/README.md) shows and controls everything over USB or Wi-Fi.
 
 **Unplug USB and keep the batteries out before you touch any wire.**
 
@@ -62,8 +62,17 @@ python3 smart_bin_program/test_parts.py motor
 python3 smart_bin_program/test_parts.py together
 ```
 
-## 6. Later: Wi-Fi
+## 6. Wi-Fi, without the USB cable
 
-The web app works over USB for now. Only `web_app/chip.py` and the chip's program have to change for Wi-Fi. The app then also needs a password.
+Wi-Fi works since 2026-12-26 through the hotspot of your phone, Haider, while USB powers the chip. Now try it on batteries only:
+
+1. Unplug USB, with the batteries still out.
+2. Add the one new wire of [wiring-guide-without-usb.html](wiring-guide-without-usb.html).
+3. Turn on the hotspot, connect the laptop to it, and put the batteries in. Keep your fingers away from the motor and the gates.
+4. Start the web app. At the top it must say **Connected over Wi-Fi**.
+5. Move one servo, then the motor, and watch if the connection stays.
+6. Turn the hotspot off and on again. The web app must find the chip again by itself.
+
+Pull the new wire out before you plug in USB again.
 
 If a part stops answering, check its wires in [wiring-guide.html](wiring-guide.html). All measurements and sources are in [findings.md](findings.md).

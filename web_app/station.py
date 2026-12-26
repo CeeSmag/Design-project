@@ -13,6 +13,7 @@ from sorting import ItemWatcher
 TIME_TO_TURN = 0.7     # seconds that a servo gets to reach its place
 TIME_TO_FALL = 1.0     # seconds that the gate stays open after the motor stopped
 LATEST_MOTOR_END = 3   # seconds that the motor may be late before we call it a problem
+EARLIEST_MOTOR_END = 0.7  # the same for too early
 
 
 class Stopped(Exception):
@@ -146,12 +147,13 @@ class Station:
     def _run_motor(self, direction, speed, seconds):
         """Returns when the motor stands still again. The chip itself ends it in time."""
         self.chip.run_motor(direction, speed, seconds, self.stopped)
-        self._pause(seconds)
-        latest = time.monotonic() + LATEST_MOTOR_END
-        while self.chip.state().get("motor") != "stopped":
-            if time.monotonic() > latest:
+        started = time.monotonic()
+        while self.chip.state().get("motor") != "stopped" or time.monotonic() - started < min(seconds, EARLIEST_MOTOR_END):
+            if time.monotonic() - started > seconds + LATEST_MOTOR_END:
                 raise ChipProblem("The motor did not stop in time")
             self._pause(0.1)
+        if time.monotonic() - started < seconds - EARLIEST_MOTOR_END:  # the chip stops it when it does not hear us
+            raise ChipProblem("The motor stopped too early, because the connection to the ESP32 was too slow. Move the phone closer")
 
     def _pause(self, seconds):
         ends = time.monotonic() + seconds

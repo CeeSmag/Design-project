@@ -11,30 +11,11 @@ const int MOTOR_CHANNEL = 4;  // and 5. The servos use 0 to 2, the camera's cloc
 
 static int pulses[SERVO_COUNT] = {0};
 static volatile int direction = 0, speedNow = 0;
+static volatile unsigned long lastSign = 0;  // of the laptop
 static esp_timer_handle_t motorLimit;
 
-static void switchServoOn(int servo) {
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-  ledcAttachChannel(SERVO_PINS[servo], SERVO_PULSES_PER_SECOND, SERVO_BITS, servo);
-#else
-  ledcSetup(servo, SERVO_PULSES_PER_SECOND, SERVO_BITS);
-  ledcAttachPin(SERVO_PINS[servo], servo);
-#endif
-}
-
-void switchServoOff(int servo) {
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-  ledcDetach(SERVO_PINS[servo]);
-#else
-  ledcDetachPin(SERVO_PINS[servo]);
-#endif
-  digitalWrite(SERVO_PINS[servo], LOW);
-  pinMode(SERVO_PINS[servo], OUTPUT);
-  pulses[servo] = 0;
-}
-
-void moveServo(int servo, int pulseLength) {
-  if (!pulses[servo]) switchServoOn(servo);
+// A pulse of length 0 is no pulse at all. A new length begins with the next pulse, so no pulse is ever cut off.
+static void writeServoPin(int servo, int pulseLength) {
   pulses[servo] = pulseLength;
   int duty = pulseLength * (1 << SERVO_BITS) / (1000000 / SERVO_PULSES_PER_SECOND);
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -43,6 +24,23 @@ void moveServo(int servo, int pulseLength) {
   ledcWrite(servo, duty);
 #endif
 }
+
+// Only once, at the start. Setting up a channel restarts its timer, and servo 1 and 2 share a timer: when this was
+// done each time that one of them was switched on, the other one could get a wrong pulse.
+static void prepareServo(int servo) {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcAttachChannel(SERVO_PINS[servo], SERVO_PULSES_PER_SECOND, SERVO_BITS, servo);
+#else
+  ledcSetup(servo, SERVO_PULSES_PER_SECOND, SERVO_BITS);
+  ledcWrite(servo, 0);
+  ledcAttachPin(SERVO_PINS[servo], servo);
+#endif
+  writeServoPin(servo, 0);
+}
+
+void switchServoOff(int servo) { writeServoPin(servo, 0); }
+
+void moveServo(int servo, int pulseLength) { writeServoPin(servo, pulseLength); }
 
 void turnServo(int servo, int angle) {
   moveServo(servo, SERVO_MIDDLE + constrain(angle, -FARTHEST_ANGLE, FARTHEST_ANGLE) * FARTHEST_PULSE / FARTHEST_ANGLE);
@@ -70,7 +68,10 @@ static void setMotor(int newDirection, int speed) {
   speedNow = newDirection ? speed : 0;
 }
 
+void laptopIsThere() { lastSign = millis(); }
+
 void runMotor(int newDirection, int speed, int milliseconds) {
+  laptopIsThere();
   speed = constrain(speed, 0, 100);
   milliseconds = constrain(milliseconds, 1, LONGEST_MOTOR_RUN);
   esp_timer_stop(motorLimit);
@@ -103,12 +104,23 @@ void startMovingParts() {
   ledcAttachPin(MOTOR_BACKWARD_PIN, MOTOR_CHANNEL + 1);
 #endif
   setMotor(0, 0);
-  for (int pin : SERVO_PINS) {
-    digitalWrite(pin, LOW);
-    pinMode(pin, OUTPUT);
+  for (int servo = 0; servo < SERVO_COUNT; servo++) {
+    digitalWrite(SERVO_PINS[servo], LOW);
+    pinMode(SERVO_PINS[servo], OUTPUT);
+    prepareServo(servo);
   }
   esp_timer_create_args_t limit = {};
   limit.callback = [](void*) { setMotor(0, 0); };
   limit.name = "motor limit";
   esp_timer_create(&limit, &motorLimit);
+
+  // A timer of its own, because the program itself can be waiting for a slow connection.
+  esp_timer_create_args_t silence = {};
+  silence.callback = [](void*) {
+    if (direction && millis() - lastSign > LONGEST_SILENCE) setMotor(0, 0);
+  };
+  silence.name = "silence";
+  esp_timer_handle_t silenceCheck;
+  esp_timer_create(&silence, &silenceCheck);
+  esp_timer_start_periodic(silenceCheck, 100 * 1000);
 }
