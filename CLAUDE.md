@@ -1,0 +1,74 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+A smart recycle bin: an ESP32 (Arduino C++) with a camera, a distance sensor, three servos and a motor, and a Python web app on the laptop that talks to it over USB. There is no automated test suite, linter or build system.
+
+## Commands
+
+Run everything from the repository root.
+
+```bash
+# Web app on http://localhost:8000. The model needs a one-time install into web_app/packages
+python3 -m pip install --target web_app/packages onnxruntime
+python3 web_app/server.py
+
+# Compile the chip's program without loading it
+PATH="$HOME/.local/share/esp32-tools/venv/bin:$PATH" ~/.local/bin/arduino-cli compile -b esp32:esp32:esp32doit-devkit-v1 smart_bin_program
+
+# Compile and load it onto the chip (stop the web app first, batteries out)
+PATH="$HOME/.local/share/esp32-tools/venv/bin:$PATH" ~/.local/bin/arduino-cli compile --upload -b esp32:esp32:esp32doit-devkit-v1 -p /dev/ttyUSB0 smart_bin_program
+
+# Hardware tests: all parts, or only the named ones (stop the web app first)
+python3 smart_bin_program/test_parts.py
+python3 smart_bin_program/test_parts.py distance
+python3 smart_bin_program/test_parts.py servo2 motor
+```
+
+Only one program can hold the USB port. `web_app/chip.py` and `test_parts.py` both open it exclusively, and both restart the ESP32 when they connect.
+
+After changing the web app's Python, restart `server.py`. The files in `web_app/page/` are read from disk on every request, so an old server can already serve a new page: restart the server and reload the page together.
+
+## Real hardware: be careful
+
+- Commands move real parts. Tell the user what will move before sending a movement.
+- The chip cannot sense movement. An accepted command only proves the chip's side. Ask the user what they saw before writing that a part works.
+- While a program loads, the motor board's inputs float and the motor may run, which is why the batteries must be out.
+- The servos take 6V at most and the batteries give up to 8.4V. The LM2596 between them must be set to 5.0V.
+
+## How it fits together
+
+**The serial protocol** (921600 baud) joins the two halves. The laptop sends one line of words, and the chip answers with lines (`RESULT`, `STATUS key=value ...`, `PICTURE`/`STRIP` followed by raw bytes and a CRC32) and ends with `READY`. The exception is the single character `!`, which stops all movement at any moment, also while a photo is being sent, and has no `READY`. The chip ignores a line it does not know without any answer, so the laptop then waits until its timeout. The commands are listed at the top of `smart_bin_program/smart_bin_program.ino`.
+
+A change to the protocol touches three places: `smart_bin_program.ino` (`loop`, `moveAsAsked`, `sendStatus`), `web_app/chip.py`, and `smart_bin_program/test_parts.py`. `chip.py` recognises an older program on the chip by a missing `speed` in `STATUS`. The limits for angle and motor time exist twice, in `moving_parts.h` and in `chip.py`. The page gets them from the server as `limits` in `/api/state`.
+
+**Chip program**
+- The 3 second motor limit runs on an `esp_timer`, so it works whatever the main program is doing. Keep it that way.
+- PWM (LEDC) channels: servos 0 to 2, motor 4 and 5, camera clock 8. Channels in a pair (0/1, 2/3, ...) share a timer and so a frequency.
+- `camera.cpp` reads the OV7670 pin by pin, without Espressif's camera library, which rejected this camera and lost bytes of its pictures. The register values were tuned on the real part. The reasons are in `findings.md`, section 6.
+- There is no PSRAM. A 320 x 240 photo is kept in 5 strips, because no free piece of memory is large enough for a whole one. For the live view, one core reads the camera while the other compresses and sends finished strips.
+- It is tested with ESP32 core 2.0.17. The `ESP_ARDUINO_VERSION_MAJOR >= 3` branches are not tested.
+
+**Web app** (standard library plus Pillow, NumPy and onnxruntime)
+- `chip.py`: one thread owns the cable. Everything else queues requests through the methods of `Chip`. `stop()` skips the queue and cancels waiting movements. Between requests the thread asks for the status, or runs the live view while a page is watching.
+- `sorting.py` listens to every new status, notices an item by its distance, takes a photo and asks `model.py`. It decides only and does not move anything yet.
+- `model.py` is the only file to change for another model. It must offer `READY`, `NAME`, `PROBLEM` and `predict(photo)`, which returns scores for metal, paper and plastic.
+- `history.py` keeps items, labels and settings in SQLite, and photos as PNG, all in `web_app/data`. Only items that the bin noticed itself (`source = 'bin'`) count in the containers, not those checked with the button.
+- `server.py` pushes the whole state to the page over server-sent events after each change. `app.js` redraws from that state, but makes the sliders only once, so that a redraw never replaces one that is being dragged.
+
+**Testing the web app without the chip:** set `SMART_BIN_USB` to a pseudo terminal with a stand-in chip behind it, `SMART_BIN_PORT` to another port, and `SMART_BIN_DATA` to a temporary folder so the user's own data is not touched. Replace `Chip._reset_line`, because a pseudo terminal has no RTS line. `SMART_BIN_MODEL` names another model module.
+
+**Wiring guides:** each HTML file is a drawing made from data. Wires are `add(...)` calls that fill `W`, `PINS` maps each part to its ESP32 pin, and `CHECKS` checks the plan (also shown on the page). When a pin changes, change it in the program and in `PINS` together, and open the page to see that every check still says Pass.
+
+## What is current and what is old
+
+- `wiring-guide-with-battery.html` is the real wiring. `wiring-guide.html` is for the earlier 6V batteries.
+- `all_parts` and the `stage*` folders are earlier programs, replaced by `smart_bin_program` and kept as history.
+- The metal detector and the screen were removed from the project. The camera and the model decide what an item is.
+
+## Documents
+
+- `findings.md` records every measurement, decision and source. Mark each fact as documented, measured, calculated or unconfirmed, as explained at its top, and update it after a hardware test.
+- `next-steps.md` is the to-do list.
+- The documents, comments and page texts use short sentences in plain English, for a reader who is new to electronics. Names are written out in full, also in code.
+- Commit messages are one plain sentence that starts with a verb, without a prefix. Work goes on a branch and then into `main` by fast-forward.
