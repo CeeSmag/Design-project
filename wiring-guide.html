@@ -77,15 +77,13 @@ const T={}; // every terminal outside the breadboard: position on the drawing
 LEFT.forEach((l,i)=>T['ESP:'+(l==='GND'?'GND (beside VIN)':l)]=[560,82+26*i]); RIGHT.forEach((l,i)=>T['ESP:'+(l==='GND'?'GND (beside 3V3)':l)]=[750,82+26*i]);
 CTOP.forEach((l,i)=>T['CAM:'+l]=[250,84+48*i]); CBOT.forEach((l,i)=>T['CAM:'+l]=[210,84+48*i]);
 ['Vcc','Trig','Echo','Gnd'].forEach((l,i)=>T['HC:'+l]=[1470+22*i,134]);
-const mp=(x,y)=>[1395+(x-1075)*.358,525+(y-950)*.358]; // photo of the detector -> drawing
-Object.assign(T,{'MET:signal wire':mp(1558,1083),'MET:left screw':mp(1570,1390),'MET:right screw':mp(1660,1390)});
 [1,2,3].forEach(n=>['orange','red','brown'].forEach((l,i)=>T[`SV${n}:${l}`]=[640,570+80*n+16*i]));
 Object.assign(T,{'LM:IN+':[440,896],'LM:IN−':[440,968],'LM:OUT+':[630,896],'LM:OUT−':[630,968],'BAT:red':[340,896],'BAT:black':[340,968],'MOT:red':[352,1120],'MOT:white':[352,1140],'L298:OUT1':[470,1208],'L298:OUT2':[500,1208]});
 [['IN2',1072],['IN1',1086],['+5V',1131],['GND',1155],['+12V',1179]].forEach(([l,y])=>T['L298:'+l]=[634,y]);
 const isT=e=>e.includes(':'), at=e=>{ if (isT(e)) return T[e]; const m=e.match(/^(L[+-]|R[+-]|[A-J])(\d+)$/); return [X(m[1] in LANE?LANE[m[1]]:COL[m[1]]),R(+m[2])]; };
 
 // ---------- names ----------
-const PART={ESP:'ESP32',CAM:'Camera',HC:'Distance sensor',MET:'Metal detector',SV1:'Servo 1',SV2:'Servo 2',SV3:'Servo 3',LM:'LM2596',L298:'Motor board',MOT:'Yellow motor',BAT:'Battery holder'};
+const PART={ESP:'ESP32',CAM:'Camera',HC:'Distance sensor',SV1:'Servo 1',SV2:'Servo 2',SV3:'Servo 3',LM:'LM2596',L298:'Motor board',MOT:'Yellow motor',BAT:'Battery holder'};
 const PRINTED={7:55,12:50,17:45,22:40,37:25,42:20,47:15,52:10};
 const LN={'L+':'left + lane','L-':'left − lane','R+':'right + lane','R-':'right − lane'};
 const nm=e=>{ if (isT(e)) { const i=e.indexOf(':'); return `${PART[e.slice(0,i)]} <b>${e.slice(i+1)}</b>`; } const l=e.slice(0,2); return LN[l] ? `the <b>${LN[l]}</b>` : `the row under <b>${PRINTED[+e.slice(1)]}</b>`; };
@@ -95,7 +93,7 @@ const RED='#d32f2f', BLK='#1d1d1d', W=[];
 const add=(g,c,from,to,p,note='')=>W.push({g,c,from,to,p,note});
 add('esp',BLK,'ESP:GND (beside 3V3)','L-27','H880V498','Ground first. Every part shares it.');
 add('esp',RED,'ESP:VIN','L+28','H540V546H892V522','This lane is USB 5V. Only the distance sensor and the motor board logic use it.');
-add('esp','#8e24aa','ESP:3V3','R+30','H868V530','This lane is 3.3V. Only the camera and the metal detector use it.');
+add('esp','#8e24aa','ESP:3V3','R+30','H868V530','This lane is 3.3V. Only the camera uses it.');
 add('esp',BLK,'ESP:GND (beside VIN)','R-31','H528V562','Brings ground to the right side of the board.');
 add('hc',BLK,'J22','L-22','','A short wire. It gives the two resistors their ground.');
 add('hc','#e3c08c','G12','G17','','<b>470Ω</b> resistor: yellow, violet, brown. Either way round.');
@@ -117,9 +115,6 @@ add('cam','#00838f','CAM:XLK','ESP:D4','V348H368V574H796V342','The clock that th
 const DATA=[['D0','VP','#1565c0'],['D1','VN','#ef6c00'],['D2','D34','#2e7d32'],['D3','D35','#c2185b'],['D4','D32','#00838f'],['D5','D33','#6d4c41'],['D6','D25','#7b1fa2'],['D7','D26','#f9a825'],['PLK','D27','#d32f2f'],['VS','D14','#455a64'],['HS','D13','#1d1d1d']];
 const oy=n=>T['CAM:'+n][1]+(CBOT.includes(n)?24:0), order=DATA.map(d=>d[0]).sort((a,b)=>oy(a)-oy(b));
 for (const [a,b,c] of DATA) add('cam',c,'CAM:'+a,'ESP:'+b,`V${oy(a)}H${385+14*order.indexOf(a)}V${T['ESP:'+b][1]}`,/^D\d/.test(a)?`The camera's ${a} is a different pin from the ESP32's ${a}.`:'');
-add('met','#8e24aa','MET:signal wire','ESP:RX2','H1636V-20H892V316','The wire soldered to the buzzer hole marked +. HIGH means metal.');
-add('met',RED,'MET:left screw','R+17','V716H1360V338','3.3V, never VIN: it keeps the signal safe for the ESP32.');
-add('met',BLK,'MET:right screw','R-18','V728H1348V362');
 const V={op:654,r3:664,r2:673,om:683,r1:692,b1:702,b3:711,v12:721,g12:730,b2:740,ip:749,im:759};
 const SV=[[1,'TX2',808,650,'F37',V.r1,658,'F42',V.b1,706,'#ef6c00'],[2,'D15',772,730,'G37',V.r2,690,'G42',V.b2,770,'#f9a825'],[3,'D18',820,810,'I37',V.r3,674,'I42',V.b3,754,'#f57c00']];
 for (const [n,pin,sx,sy,rh,rx,ry,bh,bx,by,c] of SV) {
@@ -148,7 +143,7 @@ W.forEach(w=>{ const [a,b]=[at(w.from),at(w.to)], m=w.note.match(/^<b>(\S+)Ω<\/
 // ---------- information for each part. [n] = source ----------
 const SRC={1:['Espressif ESP32 datasheet','https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf'],2:['Espressif DevKitC schematic (a similar board)','https://dl.espressif.com/dl/schematics/esp32_devkitc_v4_sch.pdf'],3:['HC-SR04 manual','https://www-users.cs.york.ac.uk/~mjf/roach/Datasheets/HCSR04_Manual.pdf'],4:['HC-SR04 manual, Cytron','https://embedded.fel.cvut.cz/sites/default/files/kurzy/lpe/ultrasonic_hc-sr04/HCSR04_DS_Cytron.pdf'],
  6:['OV7670 camera module','https://components101.com/sites/default/files/component_datasheet/CMOS-OV7670-Camera-Module-Datasheet.pdf'],7:['OmniVision OV7670 datasheet','https://people.ece.cornell.edu/land/courses/ece4760/FinalProjects/f2021/jfw225_aei23_dsb298/jfw225_aei23_dsb298/OV7670_2006.pdf'],11:['SG90 servo, ProtoSupplies','https://protosupplies.com/product/servo-motor-micro-sg90/'],12:['Yellow TT motor, Adafruit','https://www.adafruit.com/product/3777'],13:['ST L298 datasheet','https://www.ece.nus.edu.sg/ee3032/html/Common/L298datasheet.pdf'],15:['ESP32-WROOM-32 datasheet','https://www.espressif.com/sites/default/files/documentation/esp32-wroom-32_datasheet_en.pdf'],
- 17:['TI LM2596 datasheet','https://www.ti.com/lit/gpn/lm2596'],21:['Metal detector kit manual','https://archive.org/download/Chinese-producten-manuals/Metal_Detector_DIY_Kit_Manual.pdf'],22:['L298N board manual, Handson','https://www.handsontec.com/dataspecs/L298N%20Motor%20Driver.pdf'],23:['LM2596 board, ProtoSupplies','https://protosupplies.com/product/lm2596s-adjustable-dc-dc-step-down-module/'],24:['Varta AA data sheet','https://asset.conrad.com/media10/add/160267/c1/-/ml/000650908DS01/000650908DS01-ml.pdf'],25:['Adafruit: if the servo misbehaves','https://learn.adafruit.com/adafruit-arduino-lesson-14-servo-motors/if-the-servo-misbehaves']};
+ 17:['TI LM2596 datasheet','https://www.ti.com/lit/gpn/lm2596'],22:['L298N board manual, Handson','https://www.handsontec.com/dataspecs/L298N%20Motor%20Driver.pdf'],23:['LM2596 board, ProtoSupplies','https://protosupplies.com/product/lm2596s-adjustable-dc-dc-step-down-module/'],24:['Varta AA data sheet','https://asset.conrad.com/media10/add/160267/c1/-/ml/000650908DS01/000650908DS01-ml.pdf'],25:['Adafruit: if the servo misbehaves','https://learn.adafruit.com/adafruit-arduino-lesson-14-servo-motors/if-the-servo-misbehaves']};
 const P={
  esp:{n:'ESP32',job:'The brain. It runs the program and talks to the laptop over USB.',need:[['Power','5V from USB, at least 500 mA [1]'],['Pins','3.3V. Never more than 3.6V on a pin [1]'],['Expected load on USB','About 360 mA at most (calculated)']],
   care:['It feeds two lanes: <b>left + is 5V</b> and <b>right + is 3.3V</b>. Never join them.','D12 stays empty. A HIGH signal there can stop it from starting [15].','EN, TX0 and RX0 also stay empty.'],un:['VIN is expected to be about 4.5 to 4.75V, going by a similar board [2]. Yours has not been measured.']},
@@ -156,8 +151,6 @@ const P={
   care:['The three resistors lower Echo to about 3.3V (calculated: 2.86 to 3.58V in the worst case).','Read the resistor colours. Wrong values cost us the most time before.','It worked on your board: it found a book at 20 cm in 75 of 75 readings.']},
  cam:{n:'Camera',job:'OV7670. Takes the photo that the laptop uses to tell paper from plastic.',need:[['Power','3.3V [6]'],['From','3V3, through the right + lane'],['Clock','10 to 48 MHz, supplied by D4 [7]'],['Picture','160 × 120, the largest that fits in your ESP32']],
   care:['It is drawn on its side, lens facing you. Go by the printed names.','Swapping 3.3V and DGND can destroy it.','Push every plug on fully. One loose data wire gives wrong colours.'],un:['Whether 160 × 120 is sharp enough for paper against plastic.','The names D4 and D6 are partly hidden by the lens. They follow from the order of the others.']},
- met:{n:'Metal detector',job:'Tells metal from everything else. An item near the coil makes its signal go HIGH.',need:[['Power','3 to 5V [21]'],['From','3V3, through the right + lane'],['Current','5 mA waiting, 40 mA when it finds metal [21]'],['Range','Up to 60 mm, according to the kit manual [21]']],
-  care:['<b>This drawing assumes these soldered links:</b> SW1 middle and bottom holes joined, the two LED1 holes joined, and one wire on the buzzer hole marked +.','Hold it as drawn, with the coil at the top. Left screw is power, right screw is ground.','Turn the small white dial slowly until it only reacts to metal.'],un:['No manual names your exact board (HYDZ). The kit manual lists the same part numbers that are printed on yours, and its schematic shows the buzzer + going HIGH near metal [21].','If you soldered a real LED, buzzer or switch instead, the links are different. Check that first.']},
  sv:{n:'Three servos',job:'SG90. Servo 1 turns the chute, servo 2 opens the trapdoor, servo 3 is free for another flap.',need:[['Power','4.8 to 6V [11]'],['From','Batteries, through the LM2596'],['Current','100 to 250 mA moving, 360 mA stuck, each [11]'],['Signal','1 to 2 ms pulse, every 20 ms [11]']],
   care:['Brown is ground, red is power, orange is the signal [11].','Never power them from the ESP32. Three stuck servos draw over 1 A.','They may twitch when the ESP32 starts.'],un:['No datasheet says whether the 3.3V signal is enough. Users report that it usually works. The test will show it.']},
  mot:{n:'Motor and L298N',job:'The yellow motor, driven by the red L298N board. It has no job in the bin yet, but it can be tested.',need:[['Motor','3 to 6V, 150 mA with no load [12]'],['Board, motor side','At least 4.8V, from the batteries [13]'],['Board, logic side','4.5 to 7V, from VIN [13]'],['Signal','2.3V or more counts as HIGH, so 3.3V works [13]']],
@@ -172,12 +165,12 @@ const node=e=>{ if (e.startsWith('ESP:GND')) return 'ESP:GND'; if (isT(e)) retur
 const up={}, find=x=>{ up[x]??=x; return up[x]===x?x:up[x]=find(up[x]); }, net=e=>find(node(e));
 W.filter(w=>!w.r).forEach(w=>{ up[net(w.from)]=net(w.to); });
 const NETS={'USB 5V':'ESP:VIN','3.3V':'ESP:3V3','Batteries 6V':'BAT:red','Servo power':'LM:OUT+','Ground':'ESP:GND (beside VIN)'};
-const PINS={'HC:Trig':'D5','MET:signal wire':'RX2','SV1:orange':'TX2','SV2:orange':'D15','SV3:orange':'D18','L298:IN1':'D23','L298:IN2':'D2','CAM:SDA':'D21','CAM:SCL':'D22','CAM:XLK':'D4','CAM:D0':'VP','CAM:D1':'VN','CAM:D2':'D34','CAM:D3':'D35','CAM:D4':'D32','CAM:D5':'D33','CAM:D6':'D25','CAM:D7':'D26','CAM:PLK':'D27','CAM:VS':'D14','CAM:HS':'D13'};
+const PINS={'HC:Trig':'D5','SV1:orange':'TX2','SV2:orange':'D15','SV3:orange':'D18','L298:IN1':'D23','L298:IN2':'D2','CAM:SDA':'D21','CAM:SCL':'D22','CAM:XLK':'D4','CAM:D0':'VP','CAM:D1':'VN','CAM:D2':'D34','CAM:D3':'D35','CAM:D4':'D32','CAM:D5':'D33','CAM:D6':'D25','CAM:D7':'D26','CAM:PLK':'D27','CAM:VS':'D14','CAM:HS':'D13'};
 const ends=W.flatMap(w=>[w.from,w.to]);
 const CHECKS=[
  ['The four supplies and ground are never joined', new Set(Object.values(NETS).map(net)).size===5],
- ['All grounds are joined', ['HC:Gnd','CAM:DGND','CAM:PWDN','MET:right screw','SV1:brown','SV2:brown','SV3:brown','LM:OUT−','LM:IN−','L298:GND','BAT:black'].every(e=>net(e)===net('ESP:GND'))],
- ['Each part gets the right supply', [['HC:Vcc','USB 5V'],['L298:+5V','USB 5V'],['CAM:3.3V','3.3V'],['CAM:RET','3.3V'],['MET:left screw','3.3V'],['SV1:red','Servo power'],['SV2:red','Servo power'],['SV3:red','Servo power'],['LM:IN+','Batteries 6V'],['L298:+12V','Batteries 6V']].every(([a,b])=>net(a)===net(NETS[b]))],
+ ['All grounds are joined', ['HC:Gnd','CAM:DGND','CAM:PWDN','SV1:brown','SV2:brown','SV3:brown','LM:OUT−','LM:IN−','L298:GND','BAT:black'].every(e=>net(e)===net('ESP:GND'))],
+ ['Each part gets the right supply', [['HC:Vcc','USB 5V'],['L298:+5V','USB 5V'],['CAM:3.3V','3.3V'],['CAM:RET','3.3V'],['SV1:red','Servo power'],['SV2:red','Servo power'],['SV3:red','Servo power'],['LM:IN+','Batteries 6V'],['L298:+12V','Batteries 6V']].every(([a,b])=>net(a)===net(NETS[b]))],
  ['Every signal goes to the pin the program uses', Object.entries(PINS).every(([a,b])=>net(a)===net('ESP:'+b))],
  ['Echo reaches D19 only through the 470Ω resistor', net('HC:Echo')!==net('ESP:D19')&&net('F12')===net('HC:Echo')&&net('H17')===net('ESP:D19')],
  ['No hole or pin is used twice, except IN+ and IN−, which hold two wires each', (()=>{ const twice=ends.filter((e,i)=>ends.indexOf(e)!==i); return twice.sort().join()===['LM:IN+','LM:IN−'].sort().join(); })()],
@@ -242,19 +235,6 @@ let s=`<defs><linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop offset
   o+=box(1456,122,94,24,'#f3f1e8',3)+`<rect x="1456" y="122" width="94" height="24" rx="3" fill="none" stroke="#bdb9a8"/>`;
   for (const l of ['Vcc','Trig','Echo','Gnd']) { const [x,y]=T['HC:'+l]; o+=`<text transform="translate(${x+5} ${y-15}) rotate(-90)" font-size="13" font-weight="700" fill="#fff" stroke="#12306b" stroke-width="4" paint-order="stroke">${l}</text>`+pad('HC:'+l); }
   s+=part('HC',o,name(1385,6,'Distance sensor')); }
-// metal detector, placed from the photo of its front
-{ const m=mp, c=(x,y,q,f)=>disc(...m(x,y),q,f), tr=(x,y)=>{ const [a,b]=m(x,y); return `<path d="M${a-12} ${b+8}V${b-6}L${a-7} ${b-12}H${a+7}L${a+12} ${b-6}V${b+8}Z" fill="#191c1f"/>`+box(a-12,b+2,24,9,'#2c3135',1); };
-  const res=(x,y,a)=>{ const [u,v]=m(x,y); return `<g transform="translate(${u} ${v}) rotate(${a})"><path d="M-22 0H22" stroke="#c8ced3" stroke-width="2"/><rect x="-14" y="-5" width="28" height="10" rx="4" fill="#3f86c6"/>${[-8,-3,2,8].map((d,i)=>`<rect x="${d}" y="-5" width="2.6" height="10" fill="${['#7a4a21','#111','#111','#c62828'][i]}"/>`).join('')}</g>`; };
-  let o=disc(1505,425,122,'#1c8f4f')+box(1395,505,220,190,'#1c8f4f',8);
-  for (let q=50;q<=116;q+=6) o+=`<circle cx="1505" cy="425" r="${q}" fill="none" stroke="#7fd0a2" stroke-width="2"/>`;
-  o+=disc(1505,425,46,'#27a862')+disc(1505,436,5,'#0d3d23')+tx(1505,420,'HYDZ',{a:'middle',z:17})+disc(...m(1125,1375),9,'#2a2f34')+disc(...m(1125,1375),6,'#fff');
-  o+=res(1080,1045,90)+res(1378,1110,84)+res(1575,1000,-18)+[[1212,1032],[1284,1036],[1255,1192]].map(q=>`<ellipse cx="${m(...q)[0]}" cy="${m(...q)[1]}" rx="11" ry="7" fill="#e07b2c"/>`).join('')+tr(1175,1150)+tr(1295,1135)+tr(1265,1340);
-  o+=box(m(1168,1240)[0]-19,m(1168,1240)[1]-19,38,38,'#1f5fb0',4)+c(1168,1240,16,'#eef1f3')+`<path d="M${m(1168,1240)[0]-10} ${m(1168,1240)[1]}h20M${m(1168,1240)[0]} ${m(1168,1240)[1]-10}v20" stroke="#8b949c" stroke-width="4"/>`+c(1430,1235,13,'#16191c')+c(1430,1235,9,'#5a6269');
-  const L1=m(1418,1055),L2=m(1460,1055), S=[[1370,1320],[1440,1320],[1370,1354],[1440,1354],[1370,1388],[1440,1388]].map(q=>m(...q));
-  o+=`<circle cx="${m(1440,1055)[0]}" cy="${m(1440,1055)[1]}" r="16" fill="none" stroke="#fff"/>`+[L1,L2,...S].map(q=>disc(...q,4,'#c8ced3')+disc(...q,1.8,'#111')).join('')+ln(`M${L1}L${L2}M${S[3]}L${S[5]}`,gold,4,'stroke-linecap="round"');
-  o+=`<circle cx="${m(1562,1145)[0]}" cy="${m(1562,1145)[1]}" r="33" fill="none" stroke="#fff" stroke-width="1.5"/>`+tx(m(1562,1145)[0],m(1562,1145)[1]+4,'Buzzer',{a:'middle',z:11})+tx(m(1562,1083)[0]-14,m(1562,1083)[1]+6,'+',{z:16,a:'middle'})+c(1565,1205,4,'#c8ced3')+pad('MET:signal wire');
-  const b=m(1490,1290); o+=box(b[0],b[1],82,58,'#1f6fc0',4)+box(b[0],b[1],82,14,'#17589c',4)+['left screw','right screw'].map(l=>screw(...T['MET:'+l],11)).join('');
-  s+=part('MET',o,name(1395,758,'Metal detector')); }
 // servos
 for (const n of [1,2,3]) { const y=566+80*n; let o='';
   for (const [i,c] of [[0,'#ef7d1a'],[1,'#d32f2f'],[2,'#6d4c41']]) o+=ln(`M524 ${y+18+6*i}C548 ${y+18+6*i} 548 ${y+4+16*i} 572 ${y+4+16*i}`,c,5);
@@ -343,7 +323,7 @@ const id=w=>w.from+'>'+w.to, save=()=>{ try { localStorage.setItem(KEY,JSON.stri
 const progress=()=>{ const n=W.filter(w=>done[id(w)]).length; $('#count').textContent=`${n} of ${W.length} connections ticked`; $('#bar').value=n/W.length; };
 // sel is {} for everything, or one of {part}, {net}, {wire}. sel.from is where one step back leads.
 let sel={};
-const OWN={esp:['ESP'],cam:['CAM'],hc:['HC'],met:['MET'],sv:['SV1','SV2','SV3'],bat:['LM','BAT'],mot:['L298','MOT']};
+const OWN={esp:['ESP'],cam:['CAM'],hc:['HC'],sv:['SV1','SV2','SV3'],bat:['LM','BAT'],mot:['L298','MOT']};
 const isAll=q=>!q||q.wire==null&&!q.part&&!q.net, same=(a,b)=>a.wire===b.wire&&a.part===b.part&&a.net===b.net;
 const comps=p=>OWN[p]||[p], groupOf=p=>OWN[p]?p:Object.keys(OWN).find(g=>OWN[g].includes(p)), unit=c=>OWN[groupOf(c)].length>1?c:groupOf(c), title=p=>P[p]?.n||PART[p];
 const touches=w=>[w.from,w.to].filter(isT).map(e=>e.split(':')[0]);
