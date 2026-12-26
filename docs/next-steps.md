@@ -16,7 +16,7 @@ Open http://localhost:8765 and turn the lens slowly until the number is highest.
 
 ## 2. Test the servos
 
-All three servos work since 2026-12-25. Left to do: measure the LM2596. It was at 5.9V, so turn it down to 5.0V if that is not done yet.
+All three servos work since 2026-12-25. The LM2596 is set to 5.0V since 2026-12-26.
 
 To test the servos again, one at a time, stop the web app first, then:
 
@@ -28,7 +28,11 @@ Follow [wiring-guide.html](wiring-guide.html). **Set the LM2596 to 5.0V with a m
 
 Plug in USB first, then put the batteries in. Start the [web app](../web_app/README.md) and use the sliders under "Move the parts", one servo at a time. **Stop movement** is always at the top.
 
-Write down the angle of the chute for metal, paper and plastic, and the angles that open and close the trapdoor. With that, the bin can sort by itself.
+Then set up the [Operation station](http://localhost:8000/station), one kind after another:
+
+1. Choose the servo of its gate. Move the two sliders, press **Move here**, and look whether the gate is really closed and really open.
+2. Set the motor's direction, time and speed, and press **Try this script**.
+3. When all three scripts are right, press **Start** and put in one item.
 
 ## 3. Test the model with real items
 
@@ -36,7 +40,11 @@ The camera and the model tell metal, paper and plastic apart.
 
 Put the camera in its place, with a light and a plain light background. Hold at least 10 items in front of it, one at a time: some metal, some paper, some plastic. Press **Take a photo and check it** in the [web app](../web_app/README.md), then press what it really was.
 
-If many answers are wrong, take about 100 photos of each kind this way. They can train the model for this camera.
+Then train the model with your own photos. In a test with photos from the internet, 10 real photos of each kind already helped, and 50 helped more. Use many different items, and keep the camera, the light and the background as they will be in the finished bin. When you have named the photos on the page, stop the web app and run:
+
+```bash
+python3 web_app/train_model.py
+```
 
 ## 4. The L298N and the yellow motor: done
 

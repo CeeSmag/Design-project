@@ -8,7 +8,7 @@ The program for the ESP32, with every part of the bin in it. If it is ever remov
 | `distance_sensor.cpp`, `distance_sensor.h` | Everything about the HC-SR04 distance sensor: its pins, and how a distance is measured |
 | `camera.cpp`, `camera.h` | Everything about the OV7670 camera: its settings, and how a photo is read |
 | `live_photo.cpp`, `live_photo.h` | The live view: quick photos, slightly compressed |
-| `moving_parts.cpp`, `moving_parts.h` | The three servos, to any angle, and the yellow motor, with its time, its speed and its limit of 3 seconds |
+| `moving_parts.cpp`, `moving_parts.h` | The three servos, to any angle, and the yellow motor, with its time, its speed and its limit of 20 seconds |
 | `test_parts.py` | Runs on the laptop. Tests the parts and saves photos in `pictures` |
 
 The wiring is in [wiring-guide.html](../docs/wiring-guide.html).

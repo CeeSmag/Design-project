@@ -20,10 +20,11 @@ from PIL import Image
 
 PAUSE_BETWEEN_STATUS = 0.3  # seconds, when nobody watches the live view
 LONGEST_LIVE = 1.5          # seconds of live view, then a short pause for the distance
-# The limits for the moving parts. The chip has its own copy of the first two in moving_parts.h, and never goes past them.
-FARTHEST_ANGLE = 45      # degrees to each side of the middle
-LONGEST_MOTOR_RUN = 3.0  # seconds
-SLOWEST_MOTOR = 30       # percent. Much slower, the motor may only hum
+# The limits for the moving parts. The chip has its own copy of the angle and the time in moving_parts.h, and never goes past them.
+FARTHEST_ANGLE = 45       # degrees to each side of the middle
+LONGEST_MOTOR_RUN = 20.0  # seconds. The chip says in its status how long it really allows
+OLD_MOTOR_RUN = 3.0       # seconds, for a program on the chip that does not say it
+SLOWEST_MOTOR = 30        # percent. Much slower, the motor may only hum
 
 
 class ChipProblem(Exception):
@@ -74,12 +75,18 @@ class Chip:
         """A photo without compression, as a PIL image."""
         return self._ask("photo", 40)
 
-    def turn_servo(self, servo, angle):
-        """Below 0 is left, 0 the middle, above 0 right. None switches the servo off."""
-        self._ask(f"servo {servo} {'off' if angle is None else angle}", 10, moves=True)
+    def turn_servo(self, servo, angle, cancelled=None):
+        """Below 0 is left, 0 the middle, above 0 right. None switches the servo off.
 
-    def run_motor(self, direction, speed, seconds):
-        self._ask(f"motor {direction} {round(speed)} {round(seconds * 1000)}", 10, moves=True)
+        cancelled is an Event. Once it is set, the chip does not get this movement any more."""
+        self._ask(f"servo {servo} {'off' if angle is None else angle}", 10, moves=True, cancelled=cancelled)
+
+    def run_motor(self, direction, speed, seconds, cancelled=None):
+        """Returns when the motor has started. The chip switches it off after the time."""
+        longest = self.state().get("longest", LONGEST_MOTOR_RUN)
+        if seconds > longest:
+            raise ChipProblem(f"The program on the chip lets the motor run for {longest:g} seconds at most")
+        self._ask(f"motor {direction} {round(speed)} {round(seconds * 1000)}", 10, moves=True, cancelled=cancelled)
         with self.lock:
             self.motor_ends = time.time() + seconds
 
@@ -112,9 +119,11 @@ class Chip:
             self.watched_until = time.time() + 2
             return self.live_number, self.live_photo
 
-    def _ask(self, words, seconds, moves=False):
+    def _ask(self, words, seconds, moves=False, cancelled=None):
         request = Request(words, moves)
-        with self.lock:
+        with self.lock:  # stop() holds it too, so a movement comes completely before a stop, or not at all
+            if cancelled and cancelled.is_set():
+                raise ChipProblem("Stopped")
             if not self.connected:
                 raise ChipProblem(self.problem)
             self.waiting.append(request)
@@ -273,7 +282,8 @@ class Chip:
                     self.status = {
                         "distance": float(values["distance"]), "motor": values["motor"], "speed": int(values["speed"]),
                         "servos": [None if values[f"servo{n}"] == "off" else int(values[f"servo{n}"]) for n in (1, 2, 3)], "camera": values["camera"] == "1",
-                        "stops": int(values["stops"]), "memory": int(values["memory"])}
+                        "stops": int(values["stops"]), "memory": int(values["memory"]),
+                        "longest": int(values["longest"]) / 1000 if "longest" in values else OLD_MOTOR_RUN}
                     self.lock.notify_all()
         self._tell_listeners()
 

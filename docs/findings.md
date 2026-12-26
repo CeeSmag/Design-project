@@ -16,12 +16,13 @@ How to read this file:
 | 1. Distance sensor | **Working** since 2026-12-23. Details in section 2 |
 | 2. Camera | **Working** since 2026-12-24 with `smart_bin_program`. Photos are 320 x 240. Details in section 6 |
 | Metal detector | Removed from the project by you on 2026-12-26. The camera and the model do its job |
-| Model for metal, paper and plastic | Runs in the web app since 2026-12-25, about 10 ms per photo. **Not tested with real items yet.** `web_app/waste_model/SOURCE.md` |
+| Model for metal, paper and plastic | Since 2026-12-26 it is CLIP with a small part that we trained. Measured on 300 real waste photos from the internet: 86% right. About 50 ms per photo. Only 4 items tried with this camera so far. Section 10 |
 | Yellow motor | **Working** since 2026-12-25, both ways, from the batteries through the L298N. Section 8 |
-| Servos | All three **working** since 2026-12-25. The LM2596 was last measured at 5.9V and should be at 5.0V. New batteries since 2026-12-25: **two 18650 cells, 7.4V**. Sections 4 and 8, and `wiring-guide.html` |
+| Servos | All three **working** since 2026-12-25. You set the LM2596 to 5.0V on 2026-12-26, before that it was at 5.9V. New batteries since 2026-12-25: **two 18650 cells, 7.4V**. Sections 4 and 8, and `wiring-guide.html` |
 | Screen | Removed from the project by you |
 | Web app | **Working** over USB since 2026-12-24, in `web_app`. Live view 2.4 photos a second, a photo without compression takes 2.5 seconds |
-| Motor limit | The chip switches the motor off after 3.0 seconds by itself, measured on the empty pin D12 |
+| Operation station | Built on 2026-12-26: photo, answer, then the script of that kind with its own gate. Tested with a pretend chip only. **Not tested with the real parts yet** |
+| Motor limit | 20 seconds since 2026-12-26, because you asked for it. Before that 3 seconds, measured on the empty pin D12. Measured on the chip without batteries: the signal went off after 20.03 seconds. The chip also stops the motor when it hears nothing from the laptop for 2 seconds. **That stop is not measured yet, and the motor itself has not run for 20 seconds yet** |
 
 **Your resistors are one 470Ω, one 1kΩ and one 10kΩ.** All three are used by the distance sensor, so later stages cannot count on a spare one.
 
@@ -202,7 +203,7 @@ The sensor and VIN were never faulty. An earlier note of "about 1V on VIN" was w
 **Tested on 2026-12-25: servo 1 moves** (seen by you) to the middle, left and right, with its signal on TX2 and its power from the LM2596. The ESP32 stayed connected.
 
 - The 3.3V signal is enough for your servos. No datasheet was found that says so, but all three move with it.
-- You measured the LM2596 output: first 6.2V, then set to 5.9V. That is just under the servo limit of 6V [11], so **turn it down to 5.0V**. It is not known whether that was done before servos 2 and 3 were connected.
+- You measured the LM2596 output: first 6.2V, then set to 5.9V. That is just under the servo limit of 6V [11], so **turn it down to 5.0V**. It is not known whether that was done before servos 2 and 3 were connected. On 2026-12-26 you set it to 5.0V.
 
 **All three servos connected, 2026-12-25 at 16:38.** Each one got left, right and middle, one servo at a time:
 
@@ -302,7 +303,7 @@ Removed from the project on 2026-12-23.
 ## 8. Yellow motor and L298N
 
 - Motor: 3 to 6V, 150 mA with no load [12].
-- The L298 loses 1.8 to 3.2V at 1 A [13]. From 7.4 to 8.4V of batteries the motor would get about 4.2 to 6.6V, so with full batteries it can be a little above its 6V. The program runs it for 3 seconds at most.
+- The L298 loses 1.8 to 3.2V at 1 A [13]. From 7.4 to 8.4V of batteries the motor would get about 4.2 to 6.6V, so with full batteries it can be a little above its 6V. The program runs it for 20 seconds at most. **Unconfirmed:** how warm the motor gets in 20 seconds with full batteries. Feel it after the first long run.
 - Motor supply must be at least 4.8V, logic 4.5 to 7V. A signal of 2.3V or more is HIGH, so the ESP32's 3.3V works [13].
 - **Remove the 5V enable jumper.** The board's manual feeds 5V from outside with that jumper off [22]. Its regulator sits between the motor supply and the 5V terminal.
 - Leave the ENA jumper on, so the motor channel is enabled.
@@ -314,13 +315,42 @@ Removed from the project on 2026-12-23.
 - In the tests before that, the chip sent the signals, but a jumper was missing on the motor board. The motor was seen turning after you put it on. Most likely it was the ENA jumper.
 - **Unconfirmed:** that the 5V enable jumper is off. Look at the board before the next use.
 
-**Time and speed, since 2026-12-26:** the web app sets how long the motor runs (0.1 to 3.0 seconds) and how fast (30 to 100%). The chip switches the signal on and off 1000 times a second, and the speed says for how much of that time it is on. The motor has no sensor that counts its turns, so the same time and speed give about the same distance, not exactly.
+**Time and speed, since 2026-12-26:** the web app sets how long the motor runs (0.1 to 3.0 seconds then, 20.0 since later that day) and how fast (30 to 100%). The chip switches the signal on and off 1000 times a second, and the speed says for how much of that time it is on. The motor has no sensor that counts its turns, so the same time and speed give about the same distance, not exactly.
 
 Measured on the chip: set to 0.3, 1.0 and 2.5 seconds, it switched the motor off within 0.03 seconds of that time. The motor turned both ways, at speeds from 40 to 100% (seen by you).
+
+Measured again with the program that allows 20 seconds, without batteries, so only the chip's signal: 0.5 seconds gave 0.51, 5 seconds gave 5.01, no time given gave 3.03, and 20 seconds gave 20.03.
 
 ## 9. Your breadboard
 
 Measured from your photo: MB-102, 63 rows, 830 holes. The printed numbers sit between holes. The lane lines stop halfway, level with the printed 30. Whether the lanes are really cut there is **unconfirmed**, so the guide stays in the upper half.
+
+## 10. The model for metal, paper and plastic
+
+You chose CLIP with our own trained part on 2026-12-26, after this comparison. Every model got the same 300 real waste photos, 100 of each kind, that it had not learned from.
+
+| Model | Right (measured) | Right when made blurry and grainy (measured) |
+|---|---|---|
+| **CLIP with our own trained part, now in the web app** | **86%** | **84%** |
+| MobileNetV2 of the co-worker | 74% | 63% |
+| MobileNetV2 from Hugging Face, used until 2026-12-26 | 70% | 60% |
+| WasteWise, YOLOv8n | 63% | 48% |
+| CLIP with words only | 63% | 60% |
+
+- With 300 photos, a score can be off by about 5 points.
+- The old model called 33 of the 100 plastic items paper.
+- Pictures without an item (plain white, plain grey, the white door, the room) got less than 60% on 2026-12-26, so the answer was "Not sure". For plain white it was 59%, so do not rely on it.
+- **First photos with this bin's camera** (measured on 2026-12-26, 7 photos of 4 items on white paper, saved as items 4 to 10):
+
+| Item | Old model | New model |
+|---|---|---|
+| Spray can, named metal by you | Not sure (paper 34%) | Metal 89% |
+| Clear container, named plastic by you | Plastic 65% | Plastic 95% |
+| Clear ruler, not named | Paper 93% | Not sure (plastic 59%) |
+| Clear bottle with a label, not named, 4 photos | Paper, 83% to 96% | Plastic in 3 photos, 74% to 91%. Not sure in 1 |
+
+- 4 items are too few for a score. No paper item was tried yet, so how well it knows paper with this camera is **unconfirmed**.
+- Sources and licences are in `web_app/waste_model/SOURCE.md`.
 
 ## Sources
 

@@ -2,7 +2,7 @@
 
 Shows the camera and the sensors, and controls the bin, over the USB cable. It runs on this computer, and only this computer can open it.
 
-## Install the model's runner, once
+## Install the model, once
 
 ```bash
 python3 -m pip install --target web_app/packages onnxruntime
@@ -29,8 +29,10 @@ It needs Python 3.9 or newer with Pillow and NumPy, on Linux. The ESP32 needs [s
 | `server.py` | The web server and the API |
 | `chip.py` | Talks with the ESP32 over USB. For Wi-Fi later, only this file changes |
 | `sorting.py` | Notices an item by its distance and decides what it is |
+| `station.py` | The Operation station: opens the gates and runs the motor by itself |
 | `model.py` | Asks the model whether a photo shows metal, paper or plastic. To use another model, change only this file |
-| `waste_model/` | The model, 9 MB. `SOURCE.md` says where it comes from |
+| `train_model.py` | Trains the model with your own photos |
+| `waste_model/` | The model. `SOURCE.md` says where it comes from and how good it is |
 | `history.py` | Remembers the items, photos and settings, in the folder `data` |
 | `page/` | The web page |
 
@@ -41,11 +43,32 @@ It needs Python 3.9 or newer with Pillow and NumPy, on Linux. The ESP32 needs [s
 3. The model says how much it looks like metal, paper or plastic. Cardboard counts as paper.
 4. Below 60% the answer is "Not sure", and the item is not counted.
 
-The model always gives an answer, also when there is no item: an empty room was "paper" for 95%.
+The model knows only metal, paper and plastic. It also answers when there is no item, or for a glass bottle. That is often "Not sure", but not always.
 
-Press what it really was under each answer. The page then shows how often the model is right, and the photos with their names can train a better model later.
+Press what it really was under each answer. The page then shows how often the model is right.
 
-It does not move the chute or the trapdoor by itself yet.
+## Operation station
+
+On this page the bin works by itself, one item at a time. Open http://localhost:8000/station and press **Start**. It is always off when the web app starts.
+
+1. All gates close.
+2. Something comes closer than 20 cm (you can change this). After a short wait, the camera takes a photo.
+3. The model decides, and only the script of that kind runs: its gate opens, the motor runs, the gate closes. With **Go back afterwards**, the motor then runs the same time the other way.
+4. The next item can come. An item that is still there has to be taken away first.
+
+When the answer is "Not sure" or "Too dark", nothing moves.
+
+Every kind has its own script: which servo, how far its gate opens and closes, and the direction, time (0.1 to 20 seconds) and speed of the motor. **Try this script** runs it without an item. The scripts can only be changed while the station is off.
+
+## Train it with your own photos
+
+This makes the model fit your camera, your light and your background. Name at least 5 photos of each kind on the page, better 50, of many different items. Then stop the web app and run:
+
+```bash
+python3 web_app/train_model.py
+```
+
+It shows how many of your photos are right without and with the training, and saves the new model only when your photos did not make it worse. Start the web app again to use it. Do it again whenever you have more photos.
 
 ## Move the parts
 
@@ -55,7 +78,8 @@ It does not move the chute or the trapdoor by itself yet.
 ## Safety
 
 - **Stop movement** goes ahead of everything else, also while a photo is being sent.
-- The ESP32 itself switches the motor off after 3 seconds, even when the web app or the computer stops.
+- The ESP32 itself switches the motor off after the time you set, 20 seconds at most. When it hears nothing from the web app for 2 seconds, it stops the motor earlier.
+- When the connection breaks, the Operation station switches itself off and stays off.
 - Other websites cannot send commands to the bin.
 
 ## API
@@ -69,9 +93,13 @@ Send JSON with `POST`. A problem comes back as `{"error": "what went wrong"}`.
 | `GET /api/live?after=12` | | The next live photo after number 12, as PNG. Its number is in the header `X-Number` |
 | `GET /photos/7.png` | | The photo of item 7, without compression |
 | `POST /api/check` | `{}` | Takes a photo and decides what it is |
-| `POST /api/stop` | `{}` | Stops all movement |
+| `POST /api/stop` | `{}` | Stops all movement and the Operation station |
 | `POST /api/servo` | `{"servo": 1, "angle": -30}` | Turns servo 1, 2 or 3 to an angle from -45 (left) to 45 (right). 0 is the middle, and `null` switches it off |
-| `POST /api/motor` | `{"direction": "forward", "speed": 60, "seconds": 1.5}` | Runs the motor `forward` or `backward`, at 30 to 100% speed, for 0.1 to 3 seconds. Without them: 100% and 3 seconds |
+| `POST /api/motor` | `{"direction": "forward", "speed": 60, "seconds": 1.5}` | Runs the motor `forward` or `backward`, at 30 to 100% speed, for 0.1 to 20 seconds. Without them: 100% and 3 seconds |
 | `POST /api/settings` | `{"automatic": true, "item_distance": 15}` | Checks items automatically, when closer than 15 cm |
+| `POST /api/station/start` | `{}` | Starts the Operation station |
+| `POST /api/station/try` | `{"container": "metal"}` | Runs one script without an item |
+| `POST /api/station/settings` | `{"distance": 20, "wait": 1}` | An item is closer than 20 cm, and the photo comes 1 second later |
+| `POST /api/station/scripts/metal` | `{"servo": 1, "closed_angle": 0, "open_angle": 45, "direction": "forward", "seconds": 2, "speed": 100, "go_back": false}` | Changes the script for `metal`, `paper` or `plastic` |
 | `POST /api/items/7/label` | `{"container": "paper"}` | Says what item 7 really was |
 | `POST /api/empty` | `{"container": "paper"}` | Starts counting that container from 0 |

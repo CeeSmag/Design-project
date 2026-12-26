@@ -1,4 +1,4 @@
-"""Decides from a photo what an item is: metal, paper or plastic. Nothing moves yet, that comes after the servo test."""
+"""Notices items by their distance, and decides from a photo what an item is: metal, paper or plastic. Nothing moves here."""
 import importlib
 import os
 import threading
@@ -10,9 +10,28 @@ import history
 READINGS_TO_BE_SURE = 2  # this many distances in a row before we believe that an item came or left
 FARTHEST_ITEM = 100      # cm, for the setting on the page
 SURE_ENOUGH = 0.6        # below this the answer is "not sure", and the item is not counted
-TOO_DARK = 30            # average brightness of a photo, 0 to 255. The model says "paper" to a black photo, so we do not ask it
+TOO_DARK = 30            # average brightness of a photo, 0 to 255. The model also answers for a black photo, so we do not ask it
 
 model = importlib.import_module(os.environ.get("SMART_BIN_MODEL", "model"))
+
+
+class ItemWatcher:
+    """Notices by the distance that an item came or left."""
+    def __init__(self):
+        self.item_is_here = True           # so an item that lies there when we start is not counted
+        self.arrived = threading.Event()   # set when an item comes. Whoever handles the item clears it
+        self._readings = 0
+
+    def new_distance(self, distance, nearest):
+        if not distance:  # no connection, or no echo
+            self._readings = 0
+            return
+        near = distance <= nearest
+        self._readings = self._readings + 1 if near != self.item_is_here else 0
+        if self._readings >= READINGS_TO_BE_SURE:
+            self.item_is_here, self._readings = near, 0
+            if near:
+                self.arrived.set()
 
 
 class Sorter:
@@ -20,10 +39,9 @@ class Sorter:
         self.chip, self.tell_pages = chip, tell_pages
         self.model_problem = getattr(model, "PROBLEM", None)
         self.busy = threading.Lock()       # one item at a time
-        self.item_is_here = True           # so an item that lies there when we start is not counted
-        self.readings = 0
+        self.watcher = ItemWatcher()
+        self.paused = False                # while the Operation station handles the items
         self.last_problem = None
-        self.arrived = threading.Event()
         chip.listeners.append(self._new_distance)
         threading.Thread(target=self._check_arrivals, name="arrivals", daemon=True).start()
 
@@ -60,22 +78,13 @@ class Sorter:
 
     # ---------- noticing items by distance ----------
     def _new_distance(self):
-        distance = self.chip.state().get("distance")
-        if not distance:  # no connection, or no echo
-            self.readings = 0
-            return
-        near = distance <= history.settings()["item_distance"]
-        self.readings = self.readings + 1 if near != self.item_is_here else 0
-        if self.readings >= READINGS_TO_BE_SURE:
-            self.item_is_here, self.readings = near, 0
-            if near:
-                self.arrived.set()
+        self.watcher.new_distance(self.chip.state().get("distance"), history.settings()["item_distance"])
 
     def _check_arrivals(self):
         while True:
-            self.arrived.wait()
-            self.arrived.clear()
-            if not history.settings()["automatic"]:
+            self.watcher.arrived.wait()
+            self.watcher.arrived.clear()
+            if self.paused or not history.settings()["automatic"]:
                 continue
             try:
                 self.check_item("bin")

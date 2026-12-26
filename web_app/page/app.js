@@ -1,40 +1,6 @@
 'use strict';
-const NAMES = {metal: 'Metal', paper: 'Paper', plastic: 'Plastic'};
-const SERVOS = ['Chute (servo 1)', 'Trapdoor (servo 2)', 'Free servo (servo 3)'];
-const $ = id => document.getElementById(id);
-let state = null, reachable = false, chosen = null, problem = '';
-const drawn = {};
-
-// ---------- small helpers ----------
-function make(tag, properties = {}, ...children) {
-  const element = Object.assign(document.createElement(tag), properties);
-  element.append(...children.filter(child => child != null));
-  return element;
-}
-const button = (text, onclick, properties = {}) => make('button', {type: 'button', textContent: text, onclick, ...properties});
-const pressed = (element, on) => { element.setAttribute('aria-pressed', on); return element; };
-const clock = time => new Date(time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
-const photoOf = item => make('img', {src: `/photos/${item.id}.png`, alt: ''});
-
-// Draw a part again only when its data changed, so that buttons keep their focus.
-function part(name, data, draw) {
-  const text = JSON.stringify(data);
-  if (drawn[name] !== text) { drawn[name] = text; draw(); }
-}
-
-async function ask(path, data = {}) {
-  let answer;
-  try {
-    answer = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
-  } catch { throw new Error('The web app does not answer. Is server.py still running?'); }
-  const result = await answer.json().catch(() => ({}));
-  if (!answer.ok) throw new Error(result.error || 'That did not work');
-  return result;
-}
-async function run(path, data) {
-  try { await ask(path, data); problem = ''; } catch (error) { problem = error.message; }
-  draw();
-}
+const SERVOS = ['Gate servo 1', 'Gate servo 2', 'Gate servo 3'];
+let chosen = null;
 
 // ---------- live view ----------
 let live = false, frameTimes = [];
@@ -78,13 +44,9 @@ $('check').onclick = async () => {
 };
 $('automatic').onchange = event => run('/api/settings', {automatic: event.target.checked});
 $('item-distance').onchange = event => run('/api/settings', {item_distance: event.target.valueAsNumber || 0});
-const label = (item, container) => run(`/api/items/${item.id}/label`, {container});
 
 // ---------- moving parts ----------
 let controls = [];  // made once, so that a slider is never replaced while someone drags it
-const named = (element, name) => { element.setAttribute('aria-label', name); return element; };
-const slider = (min, max, step, value) => make('input', {type: 'range', min, max, step, value});  // value last, it must fit the others
-const sideOf = angle => angle === 0 ? 'Middle' : `${Math.abs(angle)}° ${angle < 0 ? 'left' : 'right'}`;
 
 function servoControl(servo, name, farthest) {
   // A slider gives many angles in a row. We send the newest one as soon as the chip is done with the one before.
@@ -144,6 +106,7 @@ function motorControl(slowest, longest) {
     forget() {}, news() {},
     draw(chip) {
       const running = chip.connected && chip.motor !== 'stopped';
+      time.max = state.limits.chip_longest;
       now.textContent = !chip.connected ? '–' : running ? `Running ${chip.motor}` : 'Stopped';
       now.classList.toggle('quiet', !running);
       buttons.forEach((each, index) => { each.disabled = !chip.connected; pressed(each, running && chip.motor === ['backward', 'forward'][index]); });
@@ -152,7 +115,7 @@ function motorControl(slowest, longest) {
 }
 function drawMoves(chip) {
   if (!controls.length) {
-    controls = [...SERVOS.map((name, index) => servoControl(index + 1, name, state.limits.angle)), motorControl(state.limits.slowest, state.limits.longest)];
+    controls = [...SERVOS.map((name, index) => servoControl(index + 1, name, state.limits.angle)), motorControl(state.limits.slowest, state.limits.chip_longest)];
     $('moves').append(...controls.map(control => control.element));
   }
   controls.forEach(control => control.draw(chip));
@@ -174,29 +137,8 @@ function findItem() {
 }
 function drawItem(item) {
   $('shot').replaceChildren(...(item ? [photoOf(item)] : []));
-  if (!item) {
-    $('about').replaceChildren(make('h2', {textContent: 'No items yet'}), make('p', {className: 'muted', textContent: 'Put something in front of the camera and press “Take a photo and check it”.'}));
-    return;
-  }
-  const answer = make('p', {className: 'answer'});
-  let detail;
-  if (item.state === 'checking') { answer.append('Checking'); detail = 'Deciding what it is'; }
-  else if (item.state === 'failed') { answer.append('No answer'); detail = state.model.ready ? 'The model could not decide' : 'The model did not start'; }
-  else if (item.state === 'dark') { answer.append('Too dark'); detail = 'The camera sees almost nothing. Check the lens and the light'; }
-  else if (item.state === 'unsure') { answer.append('Not sure'); detail = `It looks most like ${item.container}, but only ${Math.round(item.confidence * 100)}%`; }
-  else {
-    const mark = make('i'); mark.style.setProperty('--c', `var(--${item.container})`);
-    answer.append(mark, NAMES[item.container]);
-    detail = `${Math.round(item.confidence * 100)}% sure`;
-  }
-  $('about').replaceChildren(...[
-    make('h2', {className: 'muted', textContent: chosen === null ? 'Latest item' : 'Chosen item'}), answer,
-    make('p', {textContent: `${detail}, ${clock(item.time)}`}),
-    item.source === 'button' ? make('p', {className: 'muted', textContent: 'Checked with the button, so not counted in the containers'}) : null,
-    item.state === 'checking' ? null : make('div', {className: 'really'}, make('p', {textContent: 'What was it really?'}),
-      make('div', {className: 'row'}, ...Object.keys(NAMES).map(name => pressed(button(NAMES[name], () => label(item, name)), item.label === name)))),
-    chosen === null ? null : make('div', {className: 'row'}, button('Back to the latest', () => { chosen = null; draw(); })),
-  ].filter(Boolean));
+  $('about').replaceChildren(...aboutItem(item, chosen === null ? 'Latest item' : 'Chosen item', 'Put something in front of the camera and press “Take a photo and check it”.'),
+    ...(chosen === null ? [] : [make('div', {className: 'row'}, button('Back to the latest', () => { chosen = null; draw(); }))]));
 }
 function drawContainers() {
   $('bins').replaceChildren(...Object.keys(NAMES).map(name => {
@@ -218,12 +160,6 @@ function drawContainers() {
     return bin;
   }));
 }
-function drawConnection() {
-  const on = reachable && state && state.chip.connected;
-  const text = !reachable ? 'The web app does not answer. Is server.py still running?' : on ? 'Connected over USB' : `Not connected. ${state.chip.problem}`;
-  if ($('connection').textContent !== text) $('connection').textContent = text;
-  $('connection').classList.toggle('on', Boolean(on));
-}
 function draw() {
   drawConnection();
   if (!state) return;
@@ -238,13 +174,10 @@ function draw() {
   if (document.activeElement !== $('item-distance')) $('item-distance').value = state.settings.item_distance;
   const {total, right} = state.checked;
   $('score').textContent = total ? `You checked ${total} ${total === 1 ? 'answer' : 'answers'} of the model. ${right} ${right === 1 ? 'was' : 'were'} right.` : '';
-  const text = problem || (state.automatic_problem ? `The last item could not be checked. ${state.automatic_problem}` : '')
+  const text = problem || (state.station.running ? 'The Operation station is running, so this page cannot move the parts or take photos.' : '')
+    || (state.automatic_problem ? `The last item could not be checked. ${state.automatic_problem}` : '')
     || (state.model.problem ? `The model stopped with an error. ${state.model.problem}` : '');
-  $('notice').hidden = !text;
-  if ($('notice').textContent !== text) $('notice').textContent = text;
+  notice(text);
 }
 
-// ---------- news from the server ----------
-const news = new EventSource('/api/events');
-news.onmessage = event => { state = JSON.parse(event.data); reachable = true; controls.forEach(control => control.news()); draw(); };
-news.onerror = () => { reachable = false; draw(); if (news.readyState === EventSource.CLOSED) setTimeout(() => location.reload(), 4000); };
+listen(() => controls.forEach(control => control.news()));

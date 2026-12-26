@@ -19,16 +19,22 @@ from pathlib import Path
 import history
 from chip import FARTHEST_ANGLE, LONGEST_MOTOR_RUN, SLOWEST_MOTOR, Chip, ChipProblem
 from sorting import FARTHEST_ITEM, Sorter
+from station import Station
 
 PORT = int(os.environ.get("SMART_BIN_PORT", 8000))
 OUR_NAMES = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 PAGE = Path(__file__).resolve().parent / "page"
 PAGE_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/station": ("station.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/common.js": ("common.js", "text/javascript; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/station.js": ("station.js", "text/javascript; charset=utf-8"),
 }
 LARGEST_REQUEST = 10_000  # bytes
+USUAL_MOTOR_RUN = 3       # seconds, when nobody says how long
+LONGEST_WAIT = 5          # seconds between noticing an item and taking the photo
 
 news = threading.Condition()
 news_number = 0
@@ -44,16 +50,19 @@ def tell_pages():
 
 chip = Chip()
 sorter = Sorter(chip, tell_pages)
+station = Station(chip, sorter, tell_pages)
 
 
 def state():
-    settings = history.settings()
+    settings, chip_state = history.settings(), chip.state()
     return {
-        "chip": chip.state(),
-        "limits": {"angle": FARTHEST_ANGLE, "slowest": SLOWEST_MOTOR, "longest": LONGEST_MOTOR_RUN},
+        "chip": chip_state,
+        "limits": {"angle": FARTHEST_ANGLE, "slowest": SLOWEST_MOTOR, "longest": LONGEST_MOTOR_RUN,
+                   "chip_longest": chip_state.get("longest", LONGEST_MOTOR_RUN)},
         "model": sorter.state(),
         "settings": {"automatic": bool(settings["automatic"]), "item_distance": settings["item_distance"]},
         "automatic_problem": sorter.last_problem,
+        "station": {**station.state(), "distance": settings["station_distance"], "wait": settings["station_wait"], "scripts": history.scripts()},
         **history.summary(),
     }
 
@@ -76,22 +85,40 @@ def number(data, name, lowest, highest):
     return value
 
 
+def whole_number(data, name, lowest, highest):
+    return round(number(data, name, lowest, highest))
+
+
+def yes_or_no(data, name):
+    if type(data.get(name)) is not bool:
+        raise BadRequest(f"{name} must be true or false")
+    return data[name]
+
+
+def only_when_station_is_off():
+    if station.busy:
+        raise BadRequest("The Operation station is running. Stop it first")
+
+
 # ---------- what the page can ask for ----------
 def check_item(data):
+    only_when_station_is_off()
     return {"id": sorter.check_item("button")}
 
 
 def stop(data):
-    chip.stop()
+    station.stop()  # stops all movement, also when the station is off
 
 
 def move_motor(data):
-    data = {"speed": 100, "seconds": LONGEST_MOTOR_RUN, **data}
+    only_when_station_is_off()
+    data = {"speed": 100, "seconds": USUAL_MOTOR_RUN, **data}
     chip.run_motor(choice(data, "direction", ("forward", "backward")), number(data, "speed", SLOWEST_MOTOR, 100),
                    number(data, "seconds", 0.1, LONGEST_MOTOR_RUN))
 
 
 def move_servo(data):
+    only_when_station_is_off()
     servo = data.get("servo")
     if type(servo) is not int or servo not in (1, 2, 3):
         raise BadRequest("servo must be 1, 2 or 3")
@@ -112,6 +139,33 @@ def change_settings(data):
         history.save_setting("item_distance", distance)
 
 
+def start_station(data):
+    station.start()
+
+
+def try_script(data):
+    station.try_script(choice(data, "container", history.CONTAINERS))
+
+
+def change_station(data):
+    if "distance" in data:
+        history.save_setting("station_distance", number(data, "distance", 3, FARTHEST_ITEM))
+    if "wait" in data:
+        history.save_setting("station_wait", number(data, "wait", 0, LONGEST_WAIT))
+
+
+def change_script(data, container):
+    only_when_station_is_off()
+    history.save_script(container, {
+        "servo": whole_number(data, "servo", 1, 3),
+        "closed_angle": whole_number(data, "closed_angle", -FARTHEST_ANGLE, FARTHEST_ANGLE),
+        "open_angle": whole_number(data, "open_angle", -FARTHEST_ANGLE, FARTHEST_ANGLE),
+        "direction": choice(data, "direction", ("forward", "backward")),
+        "seconds": round(number(data, "seconds", 0.1, LONGEST_MOTOR_RUN), 1),
+        "speed": whole_number(data, "speed", SLOWEST_MOTOR, 100),
+        "go_back": yes_or_no(data, "go_back")})
+
+
 def empty_container(data):
     history.empty_container(choice(data, "container", history.CONTAINERS))
 
@@ -128,6 +182,10 @@ ACTIONS = {
     r"/api/servo": move_servo,
     r"/api/settings": change_settings,
     r"/api/empty": empty_container,
+    r"/api/station/start": start_station,
+    r"/api/station/try": try_script,
+    r"/api/station/settings": change_station,
+    r"/api/station/scripts/(metal|paper|plastic)": change_script,
     r"/api/items/(\d{1,15})/label": label_item,
 }
 
@@ -255,7 +313,7 @@ def main():
     finally:
         if chip.state()["connected"]:
             try:
-                chip.stop()  # nothing keeps moving when the web app ends
+                station.stop()  # nothing keeps moving when the web app ends
             except ChipProblem as problem:
                 print(problem)
 

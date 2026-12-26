@@ -5,7 +5,8 @@
 // The web app uses these words:
 //   status, live, photo
 //   servo 1 -30            servo 1 turns to 30 degrees left of the middle. Also: servo 1 left, middle, right or off
-//   motor forward 60 1500  the motor runs forward at 60% speed for 1500 milliseconds, 3000 at most. Also: backward
+//   motor forward 60 1500  the motor runs forward at 60% speed for 1500 milliseconds, 20000 at most. Also: backward
+//                          It stops earlier when no word comes for 2 seconds, so keep asking for the status
 //   and the single character ! at any moment, which stops all movement
 // Wiring: see docs/wiring-guide.html. How to load this program: see README.md in this folder.
 #include "camera.h"
@@ -17,7 +18,10 @@
 const int VOLTAGE_TEST_PIN = 12;  // printed D12. No part uses it. Never more than 3.3V, and no wire on it while the ESP32 starts
 const int LAPTOP_SPEED = 921600;
 
+const int LONGEST_SILENCE = 2000;  // in milliseconds. If the laptop says nothing for this long, the motor stops
+
 bool cameraReady = false;
+unsigned long lastWord = 0;        // when the last word was finished
 int timesStopped = 0;
 
 // The laptop sends ! to stop all movement. This is also checked while a photo is being sent.
@@ -138,8 +142,8 @@ void testTogether() {
 void sendStatus() {
   static const char* const DIRECTIONS[] = {"backward", "stopped", "forward"};
   float distance = measureDistanceCm();
-  Serial.printf("STATUS distance=%.1f motor=%s speed=%d stops=%d camera=%d memory=%u", distance,
-                DIRECTIONS[motorDirection() + 1], motorSpeed(), timesStopped, cameraReady, ESP.getFreeHeap());
+  Serial.printf("STATUS distance=%.1f motor=%s speed=%d stops=%d camera=%d memory=%u longest=%d", distance,
+                DIRECTIONS[motorDirection() + 1], motorSpeed(), timesStopped, cameraReady, ESP.getFreeHeap(), LONGEST_MOTOR_RUN);
   for (int servo = 0; servo < SERVO_COUNT; servo++) {
     if (servoPulse(servo)) Serial.printf(" servo%d=%d", servo + 1, servoAngle(servo));
     else Serial.printf(" servo%d=off", servo + 1);
@@ -154,7 +158,7 @@ void showLiveView() {
 
 bool moveAsAsked(const String& command) {
   char word[10] = "";
-  int servo = 0, angle = 0, speed = 100, milliseconds = LONGEST_MOTOR_RUN;
+  int servo = 0, angle = 0, speed = 100, milliseconds = USUAL_MOTOR_RUN;
   if (sscanf(command.c_str(), "motor %9s %d %d", word, &speed, &milliseconds) >= 1) {
     String way = word;
     if (way == "forward") runMotor(1, speed, milliseconds);
@@ -207,6 +211,8 @@ void setup() {
 }
 
 void loop() {
+  // The web app asks for the status all the time. When it stops asking, it or the laptop has crashed.
+  if (motorDirection() && millis() - lastWord > LONGEST_SILENCE) runMotor(0);
   if (!Serial.available() || stopIfAsked()) return;
   String command = Serial.readStringUntil('\n');
   command.trim();
@@ -221,5 +227,6 @@ void loop() {
   else if (command == "status") sendStatus();
   else if (command == "live") showLiveView();
   else if (!moveAsAsked(command)) return;
+  lastWord = millis();
   Serial.println("READY");
 }

@@ -6,6 +6,7 @@
 <title>Smart recycle bin</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
+<script src="common.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -15,6 +16,7 @@
       <h1>Smart recycle bin</h1>
       <p id="connection" role="status">Connecting</p>
     </div>
+    <nav aria-label="Pages"><a href="/" aria-current="page">Main page</a><a href="/station">Operation station</a></nav>
     <button type="button" id="stop">Stop movement</button>
   </div>
 </header>
@@ -37,7 +39,7 @@
       <label class="switch"><input type="checkbox" id="automatic"> Take a photo when an item arrives</label>
       <label class="number">An item is here when something is closer than
         <span><input type="number" id="item-distance" min="3" max="100" step="1" inputmode="numeric"> cm</span></label>
-      <p class="muted">This only takes a photo and decides what it is. It does not move anything yet.</p>
+      <p class="muted">This only takes a photo and decides what it is. The <a href="/station">Operation station</a> also opens the gates and runs the motor.</p>
     </section>
   </div>
 
