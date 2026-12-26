@@ -18,7 +18,7 @@ How to read this file:
 | Metal detector | Removed from the project by you on 2026-12-26. The camera and the model do its job |
 | Model for metal, paper and plastic | Runs in the web app since 2026-12-25, about 10 ms per photo. **Not tested with real items yet.** `web_app/waste_model/SOURCE.md` |
 | Yellow motor | **Working** since 2026-12-25, both ways, from the batteries through the L298N. Section 8 |
-| Servos | All three **working** since 2026-12-25. The LM2596 was last measured at 5.9V and should be at 5.0V. New batteries since 2026-12-25: **two 18650 cells, 7.4V**. Sections 4 and 8, and `wiring-guide-with-battery.html` |
+| Servos | All three **working** since 2026-12-25. The LM2596 was last measured at 5.9V and should be at 5.0V. New batteries since 2026-12-25: **two 18650 cells, 7.4V**. Sections 4 and 8, and `wiring-guide.html` |
 | Screen | Removed from the project by you |
 | Web app | **Working** over USB since 2026-12-24, in `web_app`. Live view 2.4 photos a second, a photo without compression takes 2.5 seconds |
 | Motor limit | The chip switches the motor off after 3.0 seconds by itself, measured on the empty pin D12 |
@@ -35,14 +35,16 @@ How to read this file:
 
 Every part is connected at once and tested with one program, `all_parts`. On the laptop, `test_all.py` runs the tests and prints a report. `wiring-guide.html` is now one interactive drawing with all 56 connections.
 
+`all_parts` and the earlier stage programs were removed on 2026-12-26, because `smart_bin_program` does everything they did. They are still in the git history, last in commit `f320a0c`.
+
 **Decisions**
 
 - The screen is out. That freed D23, D18 and D2, so the third servo (D18) and the motor board (IN1 on D23, IN2 on D2) now fit. D12, EN, TX0 and RX0 stay empty.
 - The four capacitors stay out. Guides suggest 470µF or more across servo power [11] [25], and yours are smaller. Their voltage ratings are also unknown.
-- The batteries are now two EFCELL 18650 lithium cells of 2000 mAh in a holder that joins them one after the other: 7.4V, and 8.4V when full. They replace the four 1.5V cells (6V). `wiring-guide-with-battery.html` is for the new ones, `wiring-guide.html` is for the old ones.
+- The batteries are now two EFCELL 18650 lithium cells of 2000 mAh in a holder that joins them one after the other: 7.4V, and 8.4V when full. They replace the four 1.5V cells (6V). `wiring-guide.html` is for the new ones. The guide for the old ones was removed on 2026-12-26.
 - The battery wires go straight to IN+ and IN- on the LM2596 (your change), not through the breadboard. A second wire on each of those pins feeds the motor board through the rows under 15 and under 10. The servos do not need those two wires.
 
-**Seen in the photos**
+**Seen in the photos** (in `docs/images`)
 
 - The LM2596 already has pins soldered to IN+, IN-, OUT+ and OUT-, and the battery holder has a red and a black wire. The servo power needs no soldering.
 - The motor already has a red and a white wire. The L298N board is marked ZX-040.
@@ -276,9 +278,7 @@ The lens partly covers "D4" and "D6", so those two come from the order of the ot
 - Espressif's library said "camera not supported", although the camera answers.
 - The library reads the camera with a "repeated start" (no stop between the two halves). Its own source notes that some devices reject this [20].
 - Measured on your camera: 0 of 90 reads worked that way, and 90 of 90 worked with a stop in between.
-- The file `camera_control_fix.cpp` in `stage2_camera_picture` replaces those functions. With it, the library starts the camera.
-
-**Part 2, not done yet:** the eleven picture wires. The program `stage2_camera_picture` is loaded and `get_picture.py` saves the picture on the laptop. Without the wires it reports "no picture arrived", as it should. The first picture will be the camera's own colour bars, because the right colours are known in advance.
+- The file `camera_control_fix.cpp` replaced those functions. With it, the library started the camera. It is not needed any more, because `smart_bin_program` does not use the library.
 
 **Solved on 2026-12-24: complete, clean photos**
 

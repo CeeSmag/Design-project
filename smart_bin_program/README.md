@@ -11,7 +11,7 @@ The program for the ESP32, with every part of the bin in it. If it is ever remov
 | `moving_parts.cpp`, `moving_parts.h` | The three servos, to any angle, and the yellow motor, with its time, its speed and its limit of 3 seconds |
 | `test_parts.py` | Runs on the laptop. Tests the parts and saves photos in `pictures` |
 
-The wiring is in [wiring-guide.html](../wiring-guide.html).
+The wiring is in [wiring-guide.html](../docs/wiring-guide.html).
 
 ## Load it onto the chip
 
@@ -41,7 +41,7 @@ To move one servo at a time, with the batteries in:
 python3 smart_bin_program/test_parts.py servo1 servo2 servo3
 ```
 
-The servo power must be set first, see [wiring-guide-with-battery.html](../wiring-guide-with-battery.html).
+The servo power must be set first, see [wiring-guide.html](../docs/wiring-guide.html).
 
 ## Make the camera sharp
 

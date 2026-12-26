@@ -7,7 +7,7 @@
 //   servo 1 -30            servo 1 turns to 30 degrees left of the middle. Also: servo 1 left, middle, right or off
 //   motor forward 60 1500  the motor runs forward at 60% speed for 1500 milliseconds, 3000 at most. Also: backward
 //   and the single character ! at any moment, which stops all movement
-// Wiring: see wiring-guide.html. How to load this program: see README.md in this folder.
+// Wiring: see docs/wiring-guide.html. How to load this program: see README.md in this folder.
 #include "camera.h"
 #include "distance_sensor.h"
 #include "live_photo.h"

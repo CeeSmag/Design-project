@@ -45,7 +45,7 @@ A change to the protocol touches three places: `smart_bin_program.ino` (`loop`, 
 **Chip program**
 - The 3 second motor limit runs on an `esp_timer`, so it works whatever the main program is doing. Keep it that way.
 - PWM (LEDC) channels: servos 0 to 2, motor 4 and 5, camera clock 8. Channels in a pair (0/1, 2/3, ...) share a timer and so a frequency.
-- `camera.cpp` reads the OV7670 pin by pin, without Espressif's camera library, which rejected this camera and lost bytes of its pictures. The register values were tuned on the real part. The reasons are in `findings.md`, section 6.
+- `camera.cpp` reads the OV7670 pin by pin, without Espressif's camera library, which rejected this camera and lost bytes of its pictures. The register values were tuned on the real part. The reasons are in `docs/findings.md`, section 6.
 - There is no PSRAM. A 320 x 240 photo is kept in 5 strips, because no free piece of memory is large enough for a whole one. For the live view, one core reads the camera while the other compresses and sends finished strips.
 - It is tested with ESP32 core 2.0.17. The `ESP_ARDUINO_VERSION_MAJOR >= 3` branches are not tested.
 
@@ -58,17 +58,16 @@ A change to the protocol touches three places: `smart_bin_program.ino` (`loop`, 
 
 **Testing the web app without the chip:** set `SMART_BIN_USB` to a pseudo terminal with a stand-in chip behind it, `SMART_BIN_PORT` to another port, and `SMART_BIN_DATA` to a temporary folder so the user's own data is not touched. Replace `Chip._reset_line`, because a pseudo terminal has no RTS line. `SMART_BIN_MODEL` names another model module.
 
-**Wiring guides:** each HTML file is a drawing made from data. Wires are `add(...)` calls that fill `W`, `PINS` maps each part to its ESP32 pin, and `CHECKS` checks the plan (also shown on the page). When a pin changes, change it in the program and in `PINS` together, and open the page to see that every check still says Pass.
+**Wiring guide:** `docs/wiring-guide.html` is a drawing made from data. Wires are `add(...)` calls that fill `W`, `PINS` maps each part to its ESP32 pin, and `CHECKS` checks the plan (also shown on the page). When a pin changes, change it in the program and in `PINS` together, and open the page to see that every check still says Pass.
 
-## What is current and what is old
+## Removed on purpose
 
-- `wiring-guide-with-battery.html` is the real wiring. `wiring-guide.html` is for the earlier 6V batteries.
-- `all_parts` and the `stage*` folders are earlier programs, replaced by `smart_bin_program` and kept as history.
-- The metal detector and the screen were removed from the project. The camera and the model decide what an item is.
+- The metal detector and the screen are not part of the project any more. The camera and the model decide what an item is.
+- The earlier programs (`all_parts` and the `stage*` folders) and the wiring guide for the 6V batteries are only in the git history, last in commit `f320a0c`.
 
 ## Documents
 
-- `findings.md` records every measurement, decision and source. Mark each fact as documented, measured, calculated or unconfirmed, as explained at its top, and update it after a hardware test.
-- `next-steps.md` is the to-do list.
+- `docs/findings.md` records every measurement, decision and source. Mark each fact as documented, measured, calculated or unconfirmed, as explained at its top, and update it after a hardware test.
+- `docs/next-steps.md` is the to-do list.
 - The documents, comments and page texts use short sentences in plain English, for a reader who is new to electronics. Names are written out in full, also in code.
-- Commit messages are one plain sentence that starts with a verb, without a prefix. Work goes on a branch and then into `main` by fast-forward.
+- Commit messages are one plain sentence that starts with a verb, without a prefix. Work goes straight onto `main`, without other branches.

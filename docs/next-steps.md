@@ -1,6 +1,6 @@
 # Next steps
 
-Written on 2026-12-24. The distance sensor and the camera both work. The program for the chip is in [smart_bin_program](smart_bin_program/README.md), and the [web app](web_app/README.md) shows and controls everything over USB.
+Written on 2026-12-24. The distance sensor and the camera both work. The program for the chip is in [smart_bin_program](../smart_bin_program/README.md), and the [web app](../web_app/README.md) shows and controls everything over USB.
 
 **Unplug USB and keep the batteries out before you touch any wire.**
 
@@ -24,9 +24,9 @@ To test the servos again, one at a time, stop the web app first, then:
 python3 smart_bin_program/test_parts.py servo1 servo2 servo3
 ```
 
-Follow [wiring-guide-with-battery.html](wiring-guide-with-battery.html). **Set the LM2596 to 5.0V with a multimeter before the servos get power.** The two 18650 batteries give 7.4V, and a servo takes 6V at most.
+Follow [wiring-guide.html](wiring-guide.html). **Set the LM2596 to 5.0V with a multimeter before the servos get power.** The two 18650 batteries give 7.4V, and a servo takes 6V at most.
 
-Plug in USB first, then put the batteries in. Start the [web app](web_app/README.md) and use the sliders under "Move the parts", one servo at a time. **Stop movement** is always at the top.
+Plug in USB first, then put the batteries in. Start the [web app](../web_app/README.md) and use the sliders under "Move the parts", one servo at a time. **Stop movement** is always at the top.
 
 Write down the angle of the chute for metal, paper and plastic, and the angles that open and close the trapdoor. With that, the bin can sort by itself.
 
@@ -34,7 +34,7 @@ Write down the angle of the chute for metal, paper and plastic, and the angles t
 
 The camera and the model tell metal, paper and plastic apart.
 
-Put the camera in its place, with a light and a plain light background. Hold at least 10 items in front of it, one at a time: some metal, some paper, some plastic. Press **Take a photo and check it** in the [web app](web_app/README.md), then press what it really was.
+Put the camera in its place, with a light and a plain light background. Hold at least 10 items in front of it, one at a time: some metal, some paper, some plastic. Press **Take a photo and check it** in the [web app](../web_app/README.md), then press what it really was.
 
 If many answers are wrong, take about 100 photos of each kind this way. They can train the model for this camera.
 
@@ -58,4 +58,4 @@ python3 smart_bin_program/test_parts.py together
 
 The web app works over USB for now. Only `web_app/chip.py` and the chip's program have to change for Wi-Fi. The app then also needs a password.
 
-If a part stops answering, check its wires in [wiring-guide-with-battery.html](wiring-guide-with-battery.html). All measurements and sources are in [findings.md](findings.md).
+If a part stops answering, check its wires in [wiring-guide.html](wiring-guide.html). All measurements and sources are in [findings.md](findings.md).

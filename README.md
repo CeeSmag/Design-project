@@ -28,8 +28,13 @@ PATH="$HOME/.local/share/esp32-tools/venv/bin:$PATH" ~/.local/bin/arduino-cli co
 
 Or open `smart_bin_program/smart_bin_program.ino` in the Arduino program, choose the board **DOIT ESP32 DEVKIT V1**, and press Upload.
 
-## More
+## What is where
 
-- [Wiring](wiring-guide-with-battery.html): open it in a browser
-- [Web app](web_app/README.md) and [chip program](smart_bin_program/README.md)
-- [Next steps](next-steps.md) and [findings](findings.md)
+| Folder or file | What it is |
+|---|---|
+| [smart_bin_program](smart_bin_program/README.md) | The program for the ESP32, and the tests for the parts |
+| [web_app](web_app/README.md) | The web app, with the model |
+| [docs/wiring-guide.html](docs/wiring-guide.html) | How to connect every wire. Open it in a browser |
+| [docs/next-steps.md](docs/next-steps.md) | What is left to do |
+| [docs/findings.md](docs/findings.md) | Every measurement, decision and source |
+| [docs/images](docs/images) | Photos of the parts |
