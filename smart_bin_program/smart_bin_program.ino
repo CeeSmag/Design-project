@@ -1,6 +1,7 @@
 // Smart bin: the program for the ESP32, with every part in it.
 // The laptop sends one word per line over USB, and test_parts.py does that for you:
 //   distance, metal, servos, motor, camera, bars, photo, together
+// The word voltage measures a loose wire on D12, to find a fault in a part that runs on 3.3V.
 // The web app uses these words:
 //   status, live, photo, servo 1 left, servo 1 middle, servo 1 right, motor forward, motor backward
 //   and the single character ! at any moment, which stops all movement
@@ -12,6 +13,7 @@
 #include <esp_rom_crc.h>
 
 const int METAL_SIGNAL_PIN = 16;  // printed RX2
+const int VOLTAGE_TEST_PIN = 12;  // printed D12. No part uses it. Never more than 3.3V, and no wire on it while the ESP32 starts
 const int LAPTOP_SPEED = 921600;
 
 bool cameraReady = false;
@@ -47,6 +49,20 @@ void testMetal() {
     readings++;
   }
   Serial.printf("RESULT metal %s signal high %d%% of the time, %d changes\n", changes ? "OK" : "NO CHANGE", high * 100 / readings, changes);
+}
+
+// ---------- voltage of a loose wire ----------
+void measureVoltage() {
+  const int READINGS = 200;
+  uint32_t sum = 0, lowest = UINT32_MAX, highest = 0;
+  for (int i = 0; i < READINGS; i++) {
+    uint32_t millivolts = analogReadMilliVolts(VOLTAGE_TEST_PIN);  // reads up to about 3.1V, more than that also shows as 3.1V
+    sum += millivolts;
+    lowest = min(lowest, millivolts);
+    highest = max(highest, millivolts);
+    delayMicroseconds(200);
+  }
+  Serial.printf("RESULT voltage %.2f V, from %.2f to %.2f\n", sum / 1000.0 / READINGS, lowest / 1000.0, highest / 1000.0);
 }
 
 // ---------- servos ----------
@@ -208,6 +224,7 @@ void loop() {
   command.trim();
   if (command == "distance") testDistance();
   else if (command == "metal") testMetal();
+  else if (command == "voltage") measureVoltage();
   else if (command == "servos") testServos();
   else if (command == "motor") testMotor();
   else if (command == "camera") testCamera();
