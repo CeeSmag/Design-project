@@ -41,11 +41,16 @@ It needs Python 3.9 or newer with Pillow and NumPy, on Linux. The ESP32 needs [s
 3. The model says how much it looks like metal, paper or plastic. Cardboard counts as paper.
 4. Below 60% the answer is "Not sure", and the item is not counted.
 
-The metal detector is not used. The model always gives an answer, also when there is no item: an empty room was "paper" for 95%.
+The model always gives an answer, also when there is no item: an empty room was "paper" for 95%.
 
 Press what it really was under each answer. The page then shows how often the model is right, and the photos with their names can train a better model later.
 
 It does not move the chute or the trapdoor by itself yet.
+
+## Move the parts
+
+- **Servos:** drag the slider, or press 5° left, Middle or 5° right. The servo follows at once and holds its place until you press **Off**. The degrees are not measured on your servos yet.
+- **Yellow motor:** set the time and the speed, then press Backward or Forward. It cannot count its turns, so time and speed are the only way to say how far it goes.
 
 ## Safety
 
@@ -65,8 +70,8 @@ Send JSON with `POST`. A problem comes back as `{"error": "what went wrong"}`.
 | `GET /photos/7.png` | | The photo of item 7, without compression |
 | `POST /api/check` | `{}` | Takes a photo and decides what it is |
 | `POST /api/stop` | `{}` | Stops all movement |
-| `POST /api/servo` | `{"servo": 1, "position": "left"}` | Moves servo 1, 2 or 3 to `left`, `middle` or `right` |
-| `POST /api/motor` | `{"direction": "forward"}` | Runs the motor `forward` or `backward`, 3 seconds at most |
+| `POST /api/servo` | `{"servo": 1, "angle": -30}` | Turns servo 1, 2 or 3 to an angle from -45 (left) to 45 (right). 0 is the middle, and `null` switches it off |
+| `POST /api/motor` | `{"direction": "forward", "speed": 60, "seconds": 1.5}` | Runs the motor `forward` or `backward`, at 30 to 100% speed, for 0.1 to 3 seconds. Without them: 100% and 3 seconds |
 | `POST /api/settings` | `{"automatic": true, "item_distance": 15}` | Checks items automatically, when closer than 15 cm |
 | `POST /api/items/7/label` | `{"container": "paper"}` | Says what item 7 really was |
 | `POST /api/empty` | `{"container": "paper"}` | Starts counting that container from 0 |

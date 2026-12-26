@@ -19,8 +19,11 @@ import zlib
 from PIL import Image
 
 PAUSE_BETWEEN_STATUS = 0.3  # seconds, when nobody watches the live view
-LONGEST_LIVE = 1.5          # seconds of live view, then a short pause for the distance and metal
-MOVES = {"motor forward", "motor backward"} | {f"servo {n} {side}" for n in (1, 2, 3) for side in ("left", "middle", "right")}
+LONGEST_LIVE = 1.5          # seconds of live view, then a short pause for the distance
+# The limits for the moving parts. The chip has its own copy of the first two in moving_parts.h, and never goes past them.
+FARTHEST_ANGLE = 45      # degrees to each side of the middle
+LONGEST_MOTOR_RUN = 3.0  # seconds
+SLOWEST_MOTOR = 30       # percent. Much slower, the motor may only hum
 
 
 class ChipProblem(Exception):
@@ -32,8 +35,8 @@ class CameraProblem(ChipProblem):
 
 
 class Request:
-    def __init__(self, words):
-        self.words = words
+    def __init__(self, words, moves):
+        self.words, self.moves = words, moves
         self.finished = threading.Event()
         self.answer = self.problem = None
 
@@ -52,11 +55,11 @@ class Chip:
         self.connected = False
         self.problem = "Connecting"
         self.status = {}
-        self.metal_connected = False
         self.stops_sent = 0
         self.live_number = 0                   # goes up with every live photo
         self.live_photo = None
         self.watched_until = 0
+        self.motor_ends = 0                    # when the motor should have stopped by itself
         self.listeners = []                    # functions to call after each new status
 
     def start(self):
@@ -65,21 +68,25 @@ class Chip:
     # ---------- for the web server ----------
     def state(self):
         with self.lock:
-            return {"connected": self.connected, "problem": self.problem, "metal_connected": self.metal_connected, **self.status}
+            return {"connected": self.connected, "problem": self.problem, **self.status}
 
     def take_photo(self):
         """A photo without compression, as a PIL image."""
         return self._ask("photo", 40)
 
-    def move(self, words):
-        if words not in MOVES:
-            raise ValueError("Unknown movement")
-        self._ask(words, 10)
+    def turn_servo(self, servo, angle):
+        """Below 0 is left, 0 the middle, above 0 right. None switches the servo off."""
+        self._ask(f"servo {servo} {'off' if angle is None else angle}", 10, moves=True)
+
+    def run_motor(self, direction, speed, seconds):
+        self._ask(f"motor {direction} {round(speed)} {round(seconds * 1000)}", 10, moves=True)
+        with self.lock:
+            self.motor_ends = time.time() + seconds
 
     def stop(self):
         """Stop all movement now, ahead of everything else, and wait until the chip confirms it."""
         with self.lock:
-            for request in [r for r in self.waiting if r.words in MOVES]:
+            for request in [r for r in self.waiting if r.moves]:
                 self.waiting.remove(request)
                 self._finish(request, problem="Stopped")
             if not self.connected:
@@ -105,8 +112,8 @@ class Chip:
             self.watched_until = time.time() + 2
             return self.live_number, self.live_photo
 
-    def _ask(self, words, seconds):
-        request = Request(words)
+    def _ask(self, words, seconds, moves=False):
+        request = Request(words, moves)
         with self.lock:
             if not self.connected:
                 raise ChipProblem(self.problem)
@@ -185,18 +192,16 @@ class Chip:
         time.sleep(0.15)
         termios.tcflush(self.port, termios.TCIFLUSH)
         self._reset_line(False)
-        ours = metal = False
+        ours = False
         try:
             while (line := self._line(15, starting=True)) != "READY":
                 ours = ours or line.endswith("Smart bin program")
-                if line.startswith("WIRE RX2"):
-                    metal = "nothing holds it" not in line
         except ChipProblem:
             ours = False
         if not ours:
             raise ChipProblem("The ESP32 does not run smart_bin_program. See README.md in that folder")
         with self.lock:
-            self.metal_connected, self.stops_sent = metal, 0
+            self.stops_sent = 0
         self._read_status(ask=True)
         with self.lock:
             self.connected, self.problem = True, ""
@@ -262,10 +267,12 @@ class Chip:
         while (line := self._line(5)) != "READY":
             if line.startswith("STATUS "):
                 values = dict(pair.split("=", 1) for pair in line.split()[1:])
+                if "speed" not in values:
+                    raise ChipProblem("The ESP32 has an older program. Load smart_bin_program onto it again, see README.md in that folder")
                 with self.lock:
                     self.status = {
-                        "distance": float(values["distance"]), "metal": values["metal"] == "1", "motor": values["motor"],
-                        "servos": [values[f"servo{n}"] for n in (1, 2, 3)], "camera": values["camera"] == "1",
+                        "distance": float(values["distance"]), "motor": values["motor"], "speed": int(values["speed"]),
+                        "servos": [None if values[f"servo{n}"] == "off" else int(values[f"servo{n}"]) for n in (1, 2, 3)], "camera": values["camera"] == "1",
                         "stops": int(values["stops"]), "memory": int(values["memory"])}
                     self.lock.notify_all()
         self._tell_listeners()
@@ -287,7 +294,8 @@ class Chip:
                 self._new_live_photo([strips[n] for n in range(5)])
             with self.lock:
                 stopping = self.stops_sent > self.status.get("stops", 0)  # the status confirms a stop
-                enough = self.waiting or stopping or time.time() > ends or time.time() > self.watched_until
+                motor_ended = self.status.get("motor", "stopped") != "stopped" and time.time() > self.motor_ends
+                enough = self.waiting or stopping or motor_ended or time.time() > ends or time.time() > self.watched_until
             if enough and not asked:
                 self._send("status")
                 asked = True

@@ -1,6 +1,6 @@
 # Smart bin: findings
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 How to read this file:
 
@@ -15,7 +15,7 @@ How to read this file:
 |---|---|
 | 1. Distance sensor | **Working** since 2026-12-23. Details in section 2 |
 | 2. Camera | **Working** since 2026-12-24 with `smart_bin_program`. Photos are 320 x 240. Details in section 6 |
-| Metal detector | **Not used any more** since 2026-12-25. It reported metal all the time, also after the repairs. The bin sorts with the camera only. Section 5 |
+| Metal detector | Removed from the project by you on 2026-12-26. The camera and the model do its job |
 | Model for metal, paper and plastic | Runs in the web app since 2026-12-25, about 10 ms per photo. **Not tested with real items yet.** `web_app/waste_model/SOURCE.md` |
 | Yellow motor | **Working** since 2026-12-25, both ways, from the batteries through the L298N. Section 8 |
 | Servos | All three **working** since 2026-12-25. The LM2596 was last measured at 5.9V and should be at 5.0V. New batteries since 2026-12-25: **two 18650 cells, 7.4V**. Sections 4 and 8, and `wiring-guide-with-battery.html` |
@@ -33,7 +33,7 @@ How to read this file:
 
 ## Everything together (2026-12-23)
 
-Every part is connected at once and tested with one program, `all_parts`. On the laptop, `test_all.py` runs the tests and prints a report. `wiring-guide.html` is now one interactive drawing with all 59 connections.
+Every part is connected at once and tested with one program, `all_parts`. On the laptop, `test_all.py` runs the tests and prints a report. `wiring-guide.html` is now one interactive drawing with all 56 connections.
 
 **Decisions**
 
@@ -49,9 +49,9 @@ Every part is connected at once and tested with one program, `all_parts`. On the
 
 **The drawing** follows your photos. Two things in it are not clear in the photos: the order of the L298N input pins (go by the printed names), and which way round the LM2596 lies on your table.
 
-**Power groups, never joined:** USB 5V (distance sensor and motor board logic), 3.3V (camera and metal detector), 7.4V from the batteries (motor board and LM2596 input), and the LM2596 output (servos). All grounds are joined.
+**Power groups, never joined:** USB 5V (distance sensor and motor board logic), 3.3V (camera), 7.4V from the batteries (motor board and LM2596 input), and the LM2596 output (servos). All grounds are joined.
 
-**Load on USB (calculated, everything at its highest):** ESP32 with Wi-Fi 240 mA, sensor 20, camera about 20, detector 40, motor board logic 36. That is about 360 mA.
+**Load on USB (calculated, everything at its highest):** ESP32 with Wi-Fi 240 mA, sensor 20, camera about 20, motor board logic 36. That is about 320 mA.
 
 **First run: no part was detected**
 
@@ -65,7 +65,7 @@ Every part is connected at once and tested with one program, `all_parts`. On the
 
 So the cause is the wiring, not the new program: the wires are off the ESP32, or its ground wires are. Which one is not known yet.
 
-**Second run, 2026-12-24, USB only.** Not connected yet: motor, L298N, metal detector.
+**Second run, 2026-12-24, USB only.** Not connected yet: motor, L298N.
 
 | Test | Result |
 |---|---|
@@ -84,13 +84,12 @@ So the ESP32 ends of those signal wires are probably not just one pin off. Left 
 |---|---|---|---|
 | ESP32 board | 5V by USB | Supply should deliver at least 500 mA [1] | USB |
 | HC-SR04 sensor | 4.5 to 5.5V, 5V typical [4] | 15 mA typical, 20 mA max [4] | VIN (works, see section 2) |
-| Metal detector | 3 to 5V [21] | 5 mA waiting, 40 mA on metal [21] | 3V3 |
 | OV7670 camera module | 3.3V [6] | Sensor: 60 mW typical [7] | 3V3 |
 | SG90 servo (each) | 4.8 to 6V [11] | 10 mA idle, 100 to 250 mA moving, 360 mA stalled [11] | Batteries through the LM2596, not the ESP32 |
 | Yellow motor | 3 to 6V [12] | 150 mA with no load [12] | Batteries, through the L298N |
 | L298N | Motor side at least 4.8V, logic 4.5 to 7V [13] | Up to 36 mA for its own logic [13] | Motor side: batteries. Logic: VIN |
 
-All grounds must be joined: ESP32, sensor, camera, detector, motor board, LM2596 and batteries.
+All grounds must be joined: ESP32, sensor, camera, motor board, LM2596 and batteries.
 
 ## 2. HC-SR04 distance sensor: working
 
@@ -213,52 +212,15 @@ The sensor and VIN were never faulty. An earlier note of "about 1V on VIN" was w
 
 The ESP32 did not restart. The chip cannot feel whether a servo moves, so you watched them. To repeat this test: `test_parts.py servo1 servo2 servo3`.
 
+**Any angle, since 2026-12-26:** the web app turns each servo to any angle. The pulses stay from 1 to 2 ms, because further out a servo can hit its end, draw a lot of current and strip its gears [11]. Tested the same day at 30° left, 30° right and the middle: all three servos moved (seen by you).
+
+- **Unconfirmed:** the degrees on the page. They count 1 to 2 ms as 90° in total, 45° to each side. One seller says the same pulses give 180° [11], so your servos may turn up to twice as far as the page says. Measure it once with a protractor.
+
 ## 5. Metal detector
 
-**Documented, for a kit with the same part numbers as yours** (R1, R2 2K, R3, C2 and C3 222, C1 and C4 104, Q2 and Q3 9012, SW1, LED1, SP1): 3 to 5V, 5 mA waiting, 40 mA on metal, range 60 mm [21]. Another seller gives 28 mA with the buzzer sounding [8].
+Removed from the project on 2026-12-26. The camera and the model tell metal, paper and plastic apart. RX2 is free now.
 
-**From its schematic [21]:** SW1 sits in the + wire. Q3 connects buzzer + to the supply when metal is near, so buzzer + goes HIGH. LED1 and R3 pull it back to ground afterwards. This matches the links in our plan.
-
-**Read from your photos:** the switch holes (SW1) are empty, so power cannot reach the circuit until they are linked. The buzzer hole marked + is the output.
-
-**Assumed soldered:** SW1 middle and bottom holes joined, the two LED1 holes joined, and one wire on buzzer +. If a real switch, LED or buzzer was fitted instead, check this again.
-
-**First test, 2026-12-25: it reports metal all the time.** RX2 is held HIGH, 260 of 260 readings in 10 seconds, and turning the dial to both ends did not change it. Once it was LOW for 10 seconds, the reason is not known.
-
-**Seen in a photo of the board, compared with the kit manual [21]:**
-
-| Part | On the board | Should be |
-|---|---|---|
-| R2 | 470Ω (yellow, violet, black, black, brown) | 2K |
-| R3 | 2K (red, black, black, brown, brown) | 470Ω |
-| Q1 (9018) | Flat side toward the coil | Flat side away from the coil, like Q2 |
-| Q3 (9012) | Flat side toward the coil | Flat side away from the coil, like Q2 |
-
-**Likely cause, not proven until it is repaired:** with Q1 reversed the coil circuit hardly amplifies, so it does not oscillate, and without oscillation the output is HIGH. A 470Ω at R2 also makes it about four times harder to switch the output off.
-
-**After the first repair, 2026-12-25: still metal all the time**, 306 of 306 readings in 12 seconds. New photos of both sides, compared with the schematic [21]:
-
-| Place | Seen | To do |
-|---|---|---|
-| Q1, Q3 | Flat side now away from the coil | Done. The printed numbers could not be read: Q1 must be the 9018 |
-| R2 and R3 | Same colours as before, so R2 is still 470Ω and R3 still 2K | Swap them |
-| C2, back | A piece of solder between its two joints, in the old and the new photo | Remove it. It would join the + supply to Q1's base through the coil, which can stop the oscillation |
-| Q3, back | Dark line between the legs, not sharp enough to judge | Look for solder. A bridge between the outer leg on the buzzer side and the middle one keeps the output HIGH |
-| R1, back | The joint near C2 looks hollow | Add solder |
-| SW1 link, LED1 link, wire on buzzer + | Look right | Nothing |
-
-**Checked again at 14:32 the same day: still metal**, 380 of 380 readings in 15 seconds. It is not known which of the repairs above were done by then.
-
-**New front photo at 14:44: R2 and R3 are swapped now**, R2 is 2K and R3 is 470Ω. The signal was LOW for 8 minutes before that, but the board may have been disconnected for soldering, so that is not a test. C2's joints on the back were not in the photo.
-
-**Last test at 15:36: still metal all the time**, with R2 and R3 swapped, and the buzzer sounding too. The cause was not found. Next would be: touch the end of R2 near the coil with a wire from 3.3V. If the buzzer stops, the fault is around Q1, Q2 and the coil, if not it is at Q3. The word `voltage` in `smart_bin_program` measures points on the board through a loose wire on D12.
-
-**Are the two soldered links right? Checked online 2026-12-25: yes.**
-
-- SW1: the schematic [21] [30] has only the switch between the + screw and the circuit. On your board the + screw goes to the bottom hole and the circuit starts at the middle hole, so joining these two is the same as a switch that is always on.
-- LED1: the schematic has the LED and R3 one after the other, from buzzer + to ground. A wire instead of the LED leaves R3 (470Ω), about 7 mA at 3.3V (calculated). No source was found where someone did this.
-
-**Unconfirmed:** no document names the "HYDZ" board itself. One person connected the output of the same circuit (board MDS-60) to an Arduino with a wire on buzzer + [30], like in our plan, but with 5V. At 3V3 supply its output cannot exceed 3.3V, which is safe for the ESP32.
+The tests and repairs of the detector are in the older versions of this file, last in commit `b45de9d`.
 
 ## 6. Camera (OV7670)
 
@@ -352,6 +314,10 @@ Removed from the project on 2026-12-23.
 - In the tests before that, the chip sent the signals, but a jumper was missing on the motor board. The motor was seen turning after you put it on. Most likely it was the ENA jumper.
 - **Unconfirmed:** that the 5V enable jumper is off. Look at the board before the next use.
 
+**Time and speed, since 2026-12-26:** the web app sets how long the motor runs (0.1 to 3.0 seconds) and how fast (30 to 100%). The chip switches the signal on and off 1000 times a second, and the speed says for how much of that time it is on. The motor has no sensor that counts its turns, so the same time and speed give about the same distance, not exactly.
+
+Measured on the chip: set to 0.3, 1.0 and 2.5 seconds, it switched the motor off within 0.03 seconds of that time. The motor turned both ways, at speeds from 40 to 100% (seen by you).
+
 ## 9. Your breadboard
 
 Measured from your photo: MB-102, 63 rows, 830 holes. The printed numbers sit between holes. The lane lines stop halfway, level with the printed 30. Whether the lanes are really cut there is **unconfirmed**, so the guide stays in the upper half.
@@ -365,7 +331,7 @@ Measured from your photo: MB-102, 63 rows, 830 holes. The printed numbers sit be
 5. [HC-SR04 user guide, second version](https://digsys.upc.edu/csd/units/TIMER/HC_SR04_Ultrasonic.pdf)
 6. [OV7670 camera module datasheet](https://components101.com/sites/default/files/component_datasheet/CMOS-OV7670-Camera-Module-Datasheet.pdf)
 7. [OmniVision OV7670 datasheet, 2006](https://people.ece.cornell.edu/land/courses/ece4760/FinalProjects/f2021/jfw225_aei23_dsb298/jfw225_aei23_dsb298/OV7670_2006.pdf)
-8. [ProtoSupplies metal detector module](https://protosupplies.com/product/metal-detector-module/)
+8. Not used any more (metal detector)
 9. Not used any more (screen)
 10. Not used any more (screen)
 11. [ProtoSupplies SG90 servo](https://protosupplies.com/product/servo-motor-micro-sg90/) (stall current is their own measurement)
@@ -378,7 +344,7 @@ Measured from your photo: MB-102, 63 rows, 830 holes. The printed numbers sit be
 18. [Espressif esp32-camera README](https://github.com/espressif/esp32-camera/blob/master/README.md)
 19. [Espressif esp32-camera, cam_hal.c](https://github.com/espressif/esp32-camera/blob/master/driver/cam_hal.c)
 20. [Espressif esp32-camera, sccb-ng.c](https://github.com/espressif/esp32-camera/blob/master/driver/sccb-ng.c)
-21. [ICStation metal detector kit manual](https://archive.org/download/Chinese-producten-manuals/Metal_Detector_DIY_Kit_Manual.pdf), schematic on page 2
+21. Not used any more (metal detector)
 22. [Handson L298N board manual](https://www.handsontec.com/dataspecs/L298N%20Motor%20Driver.pdf)
 23. [ProtoSupplies LM2596S board](https://protosupplies.com/product/lm2596s-adjustable-dc-dc-step-down-module/)
 24. [Varta AA data sheet, 2009](https://asset.conrad.com/media10/add/160267/c1/-/ml/000650908DS01/000650908DS01-ml.pdf)
@@ -387,4 +353,4 @@ Measured from your photo: MB-102, 63 rows, 830 holes. The printed numbers sit be
 27. [Linux ov7670 driver](https://github.com/torvalds/linux/blob/master/drivers/media/i2c/ov7670.c), for the reserved camera registers
 28. [18650 cell, 2000 mAh, hwkitchen](https://hwkitchen.cz/user/related_files/akumulator-18650-li-ion-3-7v-2000mah-datasheet-pdf.pdf), a similar cell
 29. [Ufine 18650 cell, 2000 mAh](https://www.ufinebattery.com/images/upload/ufx0709-14-3-7v-2000mah-18650-battery-product-datasheet.pdf), a similar cell
-30. [Metal detector kit MDS-60, epanorama.net](http://www.epanorama.net/blog/?p=63437), with a photo of its schematic
+30. Not used any more (metal detector)

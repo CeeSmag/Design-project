@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import history
-from chip import Chip, ChipProblem
+from chip import FARTHEST_ANGLE, LONGEST_MOTOR_RUN, SLOWEST_MOTOR, Chip, ChipProblem
 from sorting import FARTHEST_ITEM, Sorter
 
 PORT = int(os.environ.get("SMART_BIN_PORT", 8000))
@@ -50,6 +50,7 @@ def state():
     settings = history.settings()
     return {
         "chip": chip.state(),
+        "limits": {"angle": FARTHEST_ANGLE, "slowest": SLOWEST_MOTOR, "longest": LONGEST_MOTOR_RUN},
         "model": sorter.state(),
         "settings": {"automatic": bool(settings["automatic"]), "item_distance": settings["item_distance"]},
         "automatic_problem": sorter.last_problem,
@@ -68,6 +69,13 @@ def choice(data, name, allowed):
     return value
 
 
+def number(data, name, lowest, highest):
+    value = data.get(name)
+    if type(value) not in (int, float) or not lowest <= value <= highest:
+        raise BadRequest(f"{name} must be a number from {lowest} to {highest}")
+    return value
+
+
 # ---------- what the page can ask for ----------
 def check_item(data):
     return {"id": sorter.check_item("button")}
@@ -78,14 +86,17 @@ def stop(data):
 
 
 def move_motor(data):
-    chip.move("motor " + choice(data, "direction", ("forward", "backward")))
+    data = {"speed": 100, "seconds": LONGEST_MOTOR_RUN, **data}
+    chip.run_motor(choice(data, "direction", ("forward", "backward")), number(data, "speed", SLOWEST_MOTOR, 100),
+                   number(data, "seconds", 0.1, LONGEST_MOTOR_RUN))
 
 
 def move_servo(data):
     servo = data.get("servo")
     if type(servo) is not int or servo not in (1, 2, 3):
         raise BadRequest("servo must be 1, 2 or 3")
-    chip.move(f"servo {servo} " + choice(data, "position", ("left", "middle", "right")))
+    off = "angle" in data and data["angle"] is None
+    chip.turn_servo(servo, None if off else round(number(data, "angle", -FARTHEST_ANGLE, FARTHEST_ANGLE)))
 
 
 def change_settings(data):

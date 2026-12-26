@@ -6,14 +6,14 @@
   python3 test_parts.py servo2                        only servo 2, to see which one it is (also servo1, servo3)
   python3 test_parts.py focus                         live camera view, to turn the lens sharp
 
-Parts: distance camera bars photo metal servos motor together
+Parts: distance camera bars photo servos motor together
 The servos and the motor only move with the batteries in. Pictures are saved in the folder "pictures".
 """
 import fcntl, http.server, os, select, struct, sys, termios, time, zlib
 
 PORT = "/dev/ttyUSB0"
 PICTURE_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pictures")
-PARTS = ["distance", "camera", "bars", "photo", "metal", "servos", "motor", "together"]
+PARTS = ["distance", "camera", "bars", "photo", "servos", "motor", "together"]
 SINGLE_SERVOS = {"servo1": 1, "servo2": 2, "servo3": 3}
 FOCUS_PORT = 8765
 

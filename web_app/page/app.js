@@ -69,7 +69,7 @@ $('live').onclick = () => {
 };
 
 // ---------- buttons ----------
-$('stop').onclick = () => run('/api/stop');
+$('stop').onclick = () => { controls.forEach(control => control.forget()); run('/api/stop'); };
 $('check').onclick = async () => {
   $('check').disabled = true; $('check').textContent = 'Taking a photo'; chosen = null;
   await run('/api/check');
@@ -80,6 +80,84 @@ $('automatic').onchange = event => run('/api/settings', {automatic: event.target
 $('item-distance').onchange = event => run('/api/settings', {item_distance: event.target.valueAsNumber || 0});
 const label = (item, container) => run(`/api/items/${item.id}/label`, {container});
 
+// ---------- moving parts ----------
+let controls = [];  // made once, so that a slider is never replaced while someone drags it
+const named = (element, name) => { element.setAttribute('aria-label', name); return element; };
+const slider = (min, max, step, value) => make('input', {type: 'range', min, max, step, value});  // value last, it must fit the others
+const sideOf = angle => angle === 0 ? 'Middle' : `${Math.abs(angle)}° ${angle < 0 ? 'left' : 'right'}`;
+
+function servoControl(servo, name, farthest) {
+  // A slider gives many angles in a row. We send the newest one as soon as the chip is done with the one before.
+  let next, sending = false, dragging = false, waitForNews = false;
+  const place = named(slider(-farthest, farthest, 1, 0), `${name}, angle`), now = make('output');
+  async function turn(angle) {
+    next = angle;
+    if (angle !== null) place.value = angle;
+    show(angle);
+    if (sending) return;
+    sending = true;
+    while (next !== undefined) {
+      const data = {servo, angle: next};
+      next = undefined;
+      try { await ask('/api/servo', data); problem = ''; } catch (error) { problem = error.message; next = undefined; }
+    }
+    sending = false; waitForNews = true;
+    draw();
+  }
+  function show(angle) {
+    now.textContent = angle === null ? 'Off' : sideOf(angle);
+    now.classList.toggle('quiet', angle === null);
+    place.setAttribute('aria-valuetext', now.textContent);
+  }
+  const step = degrees => () => turn(Math.max(-farthest, Math.min(farthest, place.valueAsNumber + degrees)));
+  place.oninput = () => turn(place.valueAsNumber);
+  place.onpointerdown = () => { dragging = true; };
+  place.onpointerup = place.onpointercancel = place.onchange = () => { dragging = false; };
+  const buttons = [button('5° left', step(-5)), button('Middle', () => turn(0)), button('5° right', step(5)), button('Off', () => turn(null))];
+  buttons.forEach(each => named(each, `${name}, ${each.textContent}`));
+  return {
+    element: make('div', {}, make('div', {className: 'title'}, make('h3', {textContent: name}), now), place, make('div', {className: 'buttons'}, ...buttons)),
+    forget() { next = undefined; },
+    news() { waitForNews = sending; },
+    draw(chip) {
+      [place, ...buttons].forEach(each => { each.disabled = !chip.connected; });
+      if (!chip.connected) { now.textContent = '–'; return; }
+      if (sending || dragging || waitForNews) return;
+      const angle = chip.servos[servo - 1];
+      if (angle !== null) place.value = angle;
+      show(angle);
+    },
+  };
+}
+function motorControl(slowest, longest) {
+  const time = slider(0.1, longest, 0.1, 1), speed = slider(slowest, 100, 5, 100), now = make('output');
+  const row = (text, input, write) => {
+    const value = make('output');
+    (input.oninput = () => { value.textContent = write(input.valueAsNumber); input.setAttribute('aria-valuetext', value.textContent); })();
+    return make('label', {}, make('span', {textContent: text}), input, value);
+  };
+  const buttons = ['backward', 'forward'].map(direction => named(button(direction[0].toUpperCase() + direction.slice(1),
+    () => run('/api/motor', {direction, speed: speed.valueAsNumber, seconds: time.valueAsNumber})), `Yellow motor, ${direction}`));
+  return {
+    element: make('div', {}, make('div', {className: 'title'}, make('h3', {textContent: 'Yellow motor'}), now),
+      row('Time', time, value => `${value.toFixed(1)} s`), row('Speed', speed, value => `${value}%`), make('div', {className: 'buttons'}, ...buttons)),
+    forget() {}, news() {},
+    draw(chip) {
+      const running = chip.connected && chip.motor !== 'stopped';
+      now.textContent = !chip.connected ? '–' : running ? `Running ${chip.motor}` : 'Stopped';
+      now.classList.toggle('quiet', !running);
+      buttons.forEach((each, index) => { each.disabled = !chip.connected; pressed(each, running && chip.motor === ['backward', 'forward'][index]); });
+    },
+  };
+}
+function drawMoves(chip) {
+  if (!controls.length) {
+    controls = [...SERVOS.map((name, index) => servoControl(index + 1, name, state.limits.angle)), motorControl(state.limits.slowest, state.limits.longest)];
+    $('moves').append(...controls.map(control => control.element));
+  }
+  controls.forEach(control => control.draw(chip));
+}
+
 // ---------- drawing ----------
 function drawNow(chip) {
   const quiet = (id, text, isQuiet) => { $(id).textContent = text; $(id).classList.toggle('quiet', isQuiet); };
@@ -87,18 +165,6 @@ function drawNow(chip) {
   if (!chip.distance) quiet('distance', 'No echo, check the sensor wires', true);
   else if (chip.distance > 400) quiet('distance', 'Nothing in range', true);
   else quiet('distance', `${chip.distance.toFixed(1)} cm`, false);
-}
-function drawMoves(chip) {
-  const group = (title, buttons) => make('div', {}, make('h3', {textContent: title}), make('div', {}, ...buttons));
-  const off = {disabled: !chip.connected};
-  const named = (element, name) => { element.setAttribute('aria-label', name); return element; };
-  $('moves').replaceChildren(
-    ...SERVOS.map((name, index) => group(name, ['left', 'middle', 'right'].map(position => named(pressed(
-      button(position[0].toUpperCase() + position.slice(1), () => run('/api/servo', {servo: index + 1, position}), off),
-      chip.connected && chip.servos[index] === position), `${name}, ${position}`)))),
-    group('Yellow motor, 3 seconds at most', ['forward', 'backward'].map(direction => named(pressed(
-      button(direction[0].toUpperCase() + direction.slice(1), () => run('/api/motor', {direction}), off),
-      chip.connected && chip.motor === direction), `Yellow motor, ${direction}`))));
 }
 function findItem() {
   const everywhere = [state.latest, ...Object.values(state.containers).flatMap(container => container.items)];
@@ -121,7 +187,7 @@ function drawItem(item) {
   else {
     const mark = make('i'); mark.style.setProperty('--c', `var(--${item.container})`);
     answer.append(mark, NAMES[item.container]);
-    detail = item.confidence === null ? 'Found by the metal detector' : `${Math.round(item.confidence * 100)}% sure`;
+    detail = `${Math.round(item.confidence * 100)}% sure`;
   }
   $('about').replaceChildren(...[
     make('h2', {className: 'muted', textContent: chosen === null ? 'Latest item' : 'Chosen item'}), answer,
@@ -163,7 +229,7 @@ function draw() {
   if (!state) return;
   const chip = reachable ? state.chip : {connected: false}, item = findItem();
   drawNow(chip);
-  part('moves', [chip.connected, chip.servos, chip.motor], () => drawMoves(chip));
+  drawMoves(chip);
   part('item', [item, chosen, state.model], () => drawItem(item));
   part('containers', [state.containers, chosen], drawContainers);
   $('stop').disabled = !chip.connected;
@@ -180,5 +246,5 @@ function draw() {
 
 // ---------- news from the server ----------
 const news = new EventSource('/api/events');
-news.onmessage = event => { state = JSON.parse(event.data); reachable = true; draw(); };
+news.onmessage = event => { state = JSON.parse(event.data); reachable = true; controls.forEach(control => control.news()); draw(); };
 news.onerror = () => { reachable = false; draw(); if (news.readyState === EventSource.CLOSED) setTimeout(() => location.reload(), 4000); };

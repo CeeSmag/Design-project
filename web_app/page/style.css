@@ -41,10 +41,16 @@ label{display:block;margin:12px 0}
 .number span{white-space:nowrap}
 .number input{width:5.5em;padding:4px 8px;margin:0 4px}
 
-.moves{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px 28px;margin-top:14px}
-.moves h3{font-size:1rem;margin:0 0 6px}
-.moves div div{display:flex;gap:6px}
+.moves{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:32px 48px;margin-top:20px}
+.moves .title{margin-bottom:4px;align-items:baseline}
+.moves h3{font-size:1rem;margin:0}
+.moves output{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.moves output.quiet{font-weight:400;color:var(--muted)}
+.moves label{display:grid;grid-template-columns:3.5em minmax(0,1fr) 3.5em;align-items:center;gap:12px;margin:0}
+.moves label output{text-align:right}
+.moves .buttons{display:flex;gap:6px;margin-top:8px}
 .moves button{flex:1;padding:8px 6px}
+input[type=range]{display:block;width:100%;margin:0;padding:0;border:0;background:none;accent-color:var(--ink);cursor:pointer}
 
 .item{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);background:var(--panel);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
 .shot{min-height:300px;position:relative;background:#1d2421}

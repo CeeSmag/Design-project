@@ -26,13 +26,13 @@ python3 smart_bin_program/test_parts.py servo1 servo2 servo3
 
 Follow [wiring-guide-with-battery.html](wiring-guide-with-battery.html). **Set the LM2596 to 5.0V with a multimeter before the servos get power.** The two 18650 batteries give 7.4V, and a servo takes 6V at most.
 
-Plug in USB first, then put the batteries in. Start the [web app](web_app/README.md) and press the buttons under "Move the parts", one at a time. **Stop movement** is always at the top.
+Plug in USB first, then put the batteries in. Start the [web app](web_app/README.md) and use the sliders under "Move the parts", one servo at a time. **Stop movement** is always at the top.
 
-Write down which side of the chute belongs to metal, paper and plastic, and which position opens the trapdoor. With that, the bin can sort by itself.
+Write down the angle of the chute for metal, paper and plastic, and the angles that open and close the trapdoor. With that, the bin can sort by itself.
 
 ## 3. Test the model with real items
 
-The bin sorts with the camera only. The metal detector is not used, because it reported metal all the time, also after the repairs ([findings.md](findings.md), section 5).
+The camera and the model tell metal, paper and plastic apart.
 
 Put the camera in its place, with a light and a plain light background. Hold at least 10 items in front of it, one at a time: some metal, some paper, some plastic. Press **Take a photo and check it** in the [web app](web_app/README.md), then press what it really was.
 

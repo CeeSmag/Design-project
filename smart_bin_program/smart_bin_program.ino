@@ -1,9 +1,11 @@
 // Smart bin: the program for the ESP32, with every part in it.
 // The laptop sends one word per line over USB, and test_parts.py does that for you:
-//   distance, metal, servos, motor, camera, bars, photo, together
+//   distance, servos, motor, camera, bars, photo, together
 // The word voltage measures a loose wire on D12, to find a fault in a part that runs on 3.3V.
 // The web app uses these words:
-//   status, live, photo, servo 1 left, servo 1 middle, servo 1 right, motor forward, motor backward
+//   status, live, photo
+//   servo 1 -30            servo 1 turns to 30 degrees left of the middle. Also: servo 1 left, middle, right or off
+//   motor forward 60 1500  the motor runs forward at 60% speed for 1500 milliseconds, 3000 at most. Also: backward
 //   and the single character ! at any moment, which stops all movement
 // Wiring: see wiring-guide.html. How to load this program: see README.md in this folder.
 #include "camera.h"
@@ -12,7 +14,6 @@
 #include "moving_parts.h"
 #include <esp_rom_crc.h>
 
-const int METAL_SIGNAL_PIN = 16;  // printed RX2
 const int VOLTAGE_TEST_PIN = 12;  // printed D12. No part uses it. Never more than 3.3V, and no wire on it while the ESP32 starts
 const int LAPTOP_SPEED = 921600;
 
@@ -34,21 +35,6 @@ void testDistance() {
   if (distance == NO_ECHO) Serial.println("RESULT distance FAIL no echo");
   else if (distance > FARTHEST_DISTANCE) Serial.println("RESULT distance OK nothing in range");
   else Serial.printf("RESULT distance OK %.1f cm\n", distance);
-}
-
-// ---------- metal detector ----------
-void testMetal() {
-  Serial.println("Hold a coin or can on the coil, then take it away. 10 seconds.");
-  int high = 0, changes = 0, readings = 0;
-  bool last = digitalRead(METAL_SIGNAL_PIN);
-  for (unsigned long start = millis(); millis() - start < 10000; delay(5)) {
-    bool now = digitalRead(METAL_SIGNAL_PIN);
-    changes += now != last;
-    last = now;
-    high += now;
-    readings++;
-  }
-  Serial.printf("RESULT metal %s signal high %d%% of the time, %d changes\n", changes ? "OK" : "NO CHANGE", high * 100 / readings, changes);
 }
 
 // ---------- voltage of a loose wire ----------
@@ -128,37 +114,35 @@ void sendPhoto(bool colourBars) {
 
 // ---------- everything at the same time ----------
 void testTogether() {
-  Serial.println("Everything runs together for 20 seconds. Move your hand in front of the sensor and hold metal on the coil.");
+  Serial.println("Everything runs together for 20 seconds. Move your hand in front of the sensor.");
   makeCameraReady();
-  int photos = 0, missedPhotos = 0, echoes = 0, metalFound = 0, rounds = 0;
+  int photos = 0, missedPhotos = 0, echoes = 0, rounds = 0;
   for (unsigned long start = millis(); millis() - start < 20000; rounds++) {
     bool firstSide = rounds % 4 < 2;
     for (int servo = 0; servo < SERVO_COUNT; servo++) moveServo(servo, firstSide ? SERVO_LEFT : SERVO_RIGHT);
     runMotor(firstSide ? 1 : -1);
     float distance = measureDistanceCm();
-    bool metal = digitalRead(METAL_SIGNAL_PIN);
     if (cameraReady) {
       if (takePhoto()) photos++;
       else missedPhotos++;
     }
     echoes += distance != NO_ECHO;
-    metalFound += metal;
-    if (rounds % 5 == 0) Serial.printf("distance %.1f cm | metal %s | photos %d\n", distance, metal ? "yes" : "no", photos);
+    if (rounds % 5 == 0) Serial.printf("distance %.1f cm | photos %d\n", distance, photos);
     delay(300);
   }
   stopAllMovement();
-  Serial.printf("RESULT together DONE %d rounds, %d echoes, %d times metal, %d photos, %d missed\n", rounds, echoes, metalFound, photos, missedPhotos);
+  Serial.printf("RESULT together DONE %d rounds, %d echoes, %d photos, %d missed\n", rounds, echoes, photos, missedPhotos);
 }
 
 // ---------- web app ----------
 void sendStatus() {
   static const char* const DIRECTIONS[] = {"backward", "stopped", "forward"};
   float distance = measureDistanceCm();
-  Serial.printf("STATUS distance=%.1f metal=%d motor=%s stops=%d camera=%d memory=%u", distance, digitalRead(METAL_SIGNAL_PIN),
-                DIRECTIONS[motorDirection() + 1], timesStopped, cameraReady, ESP.getFreeHeap());
+  Serial.printf("STATUS distance=%.1f motor=%s speed=%d stops=%d camera=%d memory=%u", distance,
+                DIRECTIONS[motorDirection() + 1], motorSpeed(), timesStopped, cameraReady, ESP.getFreeHeap());
   for (int servo = 0; servo < SERVO_COUNT; servo++) {
-    int pulse = servoPulse(servo);
-    Serial.printf(" servo%d=%s", servo + 1, !pulse ? "off" : pulse < SERVO_MIDDLE ? "left" : pulse > SERVO_MIDDLE ? "right" : "middle");
+    if (servoPulse(servo)) Serial.printf(" servo%d=%d", servo + 1, servoAngle(servo));
+    else Serial.printf(" servo%d=off", servo + 1);
   }
   Serial.println();
 }
@@ -169,16 +153,21 @@ void showLiveView() {
 }
 
 bool moveAsAsked(const String& command) {
-  if (command == "motor forward") runMotor(1);
-  else if (command == "motor backward") runMotor(-1);
-  else {
-    int servo = 0;
-    char side[8] = "";
-    if (sscanf(command.c_str(), "servo %d %7s", &servo, side) != 2 || servo < 1 || servo > SERVO_COUNT) return false;
-    String position = side;
+  char word[10] = "";
+  int servo = 0, angle = 0, speed = 100, milliseconds = LONGEST_MOTOR_RUN;
+  if (sscanf(command.c_str(), "motor %9s %d %d", word, &speed, &milliseconds) >= 1) {
+    String way = word;
+    if (way == "forward") runMotor(1, speed, milliseconds);
+    else if (way == "backward") runMotor(-1, speed, milliseconds);
+    else return false;
+  } else {
+    if (sscanf(command.c_str(), "servo %d %9s", &servo, word) != 2 || servo < 1 || servo > SERVO_COUNT) return false;
+    String position = word;
     if (position == "left") moveServo(servo - 1, SERVO_LEFT);
     else if (position == "middle") moveServo(servo - 1, SERVO_MIDDLE);
     else if (position == "right") moveServo(servo - 1, SERVO_RIGHT);
+    else if (position == "off") switchServoOff(servo - 1);
+    else if (sscanf(word, "%d", &angle) == 1) turnServo(servo - 1, angle);
     else return false;
   }
   Serial.println("RESULT move OK");
@@ -191,7 +180,7 @@ void checkWires() {
   const struct { int pin; const char* name; } WIRES[] = {
     {DISTANCE_ECHO_PIN, "D19 (sensor Echo)"}, {21, "D21 (camera SDA)"}, {22, "D22 (camera SCL)"}, {32, "D32 (camera D4)"},
     {33, "D33 (camera D5)"}, {25, "D25 (camera D6)"}, {26, "D26 (camera D7)"}, {27, "D27 (camera PLK)"},
-    {14, "D14 (camera VS)"}, {13, "D13 (camera HS)"}, {METAL_SIGNAL_PIN, "RX2 (metal signal)"}};
+    {14, "D14 (camera VS)"}, {13, "D13 (camera HS)"}};
   for (auto& wire : WIRES) {
     pinMode(wire.pin, INPUT_PULLUP);
     delay(5);
@@ -213,7 +202,6 @@ void setup() {
   delay(500);
   Serial.println("Smart bin program");
   checkWires();
-  pinMode(METAL_SIGNAL_PIN, INPUT_PULLDOWN);  // reads "no metal" when nothing is connected
   makeCameraReady();
   Serial.println("READY");
 }
@@ -223,7 +211,6 @@ void loop() {
   String command = Serial.readStringUntil('\n');
   command.trim();
   if (command == "distance") testDistance();
-  else if (command == "metal") testMetal();
   else if (command == "voltage") measureVoltage();
   else if (command == "servos") testServos();
   else if (command == "motor") testMotor();

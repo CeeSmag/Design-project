@@ -4,11 +4,11 @@ The program for the ESP32, with every part of the bin in it. If it is ever remov
 
 | File | What it is |
 |---|---|
-| `smart_bin_program.ino` | Main program: the metal detector, the test commands, and the commands for the web app |
+| `smart_bin_program.ino` | Main program: the test commands, and the commands for the web app |
 | `distance_sensor.cpp`, `distance_sensor.h` | Everything about the HC-SR04 distance sensor: its pins, and how a distance is measured |
 | `camera.cpp`, `camera.h` | Everything about the OV7670 camera: its settings, and how a photo is read |
 | `live_photo.cpp`, `live_photo.h` | The live view: quick photos, slightly compressed |
-| `moving_parts.cpp`, `moving_parts.h` | The three servos and the yellow motor, with its limit of 3 seconds |
+| `moving_parts.cpp`, `moving_parts.h` | The three servos, to any angle, and the yellow motor, with its time, its speed and its limit of 3 seconds |
 | `test_parts.py` | Runs on the laptop. Tests the parts and saves photos in `pictures` |
 
 The wiring is in [wiring-guide.html](../wiring-guide.html).
@@ -25,7 +25,7 @@ In the Arduino program instead: open `smart_bin_program.ino`, choose the board *
 
 ## Use it
 
-The [web app](../web_app/README.md) shows the camera and the sensors, and has buttons for the servos and the motor.
+The [web app](../web_app/README.md) shows the camera and the sensors, and has sliders for the servos and the motor.
 
 ## Test it
 
