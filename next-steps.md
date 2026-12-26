@@ -30,9 +30,13 @@ Plug in USB first, then put the batteries in. Start the [web app](web_app/README
 
 Write down which side of the chute belongs to metal, paper and plastic, and which position opens the trapdoor. With that, the bin can sort by itself.
 
-## 3. The metal detector: not used
+## 3. Test the model with real items
 
-It reported metal all the time, also after the repairs ([findings.md](findings.md), section 5).
+The bin sorts with the camera only. The metal detector is not used, because it reported metal all the time, also after the repairs ([findings.md](findings.md), section 5).
+
+Put the camera in its place, with a light and a plain light background. Hold at least 10 items in front of it, one at a time: some metal, some paper, some plastic. Press **Take a photo and check it** in the [web app](web_app/README.md), then press what it really was.
+
+If many answers are wrong, take about 100 photos of each kind this way. They can train the model for this camera.
 
 ## 4. The L298N and the yellow motor: done
 
@@ -50,11 +54,7 @@ python3 smart_bin_program/test_parts.py motor
 python3 smart_bin_program/test_parts.py together
 ```
 
-## 6. Connect the paper and plastic model
-
-Put it in `web_app/model.py`. The photos are 320 x 240, so check which size the model expects.
-
-## 7. Later: Wi-Fi
+## 6. Later: Wi-Fi
 
 The web app works over USB for now. Only `web_app/chip.py` and the chip's program have to change for Wi-Fi. The app then also needs a password.
 

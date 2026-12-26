@@ -2,6 +2,14 @@
 
 Shows the camera and the sensors, and controls the bin, over the USB cable. It runs on this computer, and only this computer can open it.
 
+## Install the model's runner, once
+
+```bash
+python3 -m pip install --target web_app/packages onnxruntime
+```
+
+Without it the web app still works, but it cannot say what an item is.
+
 ## Start it
 
 Plug in the ESP32 and run this in the project folder:
@@ -12,7 +20,7 @@ python3 web_app/server.py
 
 Open http://localhost:8000. Press Ctrl+C in the terminal to stop it, which also stops all movement.
 
-It needs Python 3.9 or newer with Pillow, on Linux. The ESP32 needs [smart_bin_program](../smart_bin_program/README.md).
+It needs Python 3.9 or newer with Pillow and NumPy, on Linux. The ESP32 needs [smart_bin_program](../smart_bin_program/README.md).
 
 ## What is where
 
@@ -21,15 +29,21 @@ It needs Python 3.9 or newer with Pillow, on Linux. The ESP32 needs [smart_bin_p
 | `server.py` | The web server and the API |
 | `chip.py` | Talks with the ESP32 over USB. For Wi-Fi later, only this file changes |
 | `sorting.py` | Notices an item by its distance and decides what it is |
-| `model.py` | **Put your paper and plastic model here** |
+| `model.py` | Asks the model whether a photo shows metal, paper or plastic. To use another model, change only this file |
+| `waste_model/` | The model, 9 MB. `SOURCE.md` says where it comes from |
 | `history.py` | Remembers the items, photos and settings, in the folder `data` |
 | `page/` | The web page |
 
 ## How it decides
 
 1. Something comes closer than the distance you set on the page.
-2. The metal detector sees metal: the item is metal.
-3. Otherwise your model looks at the photo and answers paper or plastic.
+2. The camera takes a photo. If it is almost black, the answer is "Too dark".
+3. The model says how much it looks like metal, paper or plastic. Cardboard counts as paper.
+4. Below 60% the answer is "Not sure", and the item is not counted.
+
+The metal detector is not used. The model always gives an answer, also when there is no item: an empty room was "paper" for 95%.
+
+Press what it really was under each answer. The page then shows how often the model is right, and the photos with their names can train a better model later.
 
 It does not move the chute or the trapdoor by itself yet.
 
@@ -45,7 +59,7 @@ Send JSON with `POST`. A problem comes back as `{"error": "what went wrong"}`.
 
 | Request | Send | What it does |
 |---|---|---|
-| `GET /api/state` | | Distance, metal, movement, settings and items |
+| `GET /api/state` | | Distance, movement, settings and items |
 | `GET /api/events` | | The same, again after every change |
 | `GET /api/live?after=12` | | The next live photo after number 12, as PNG. Its number is in the header `X-Number` |
 | `GET /photos/7.png` | | The photo of item 7, without compression |

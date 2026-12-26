@@ -19,9 +19,9 @@ CREATE TABLE IF NOT EXISTS items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   time REAL NOT NULL,
   source TEXT NOT NULL,   -- 'bin' when the bin noticed the item, 'button' when someone pressed the button
-  state TEXT NOT NULL,    -- 'checking', 'done' or 'failed'
-  container TEXT,         -- metal, paper or plastic
-  confidence REAL,        -- 0 to 1, empty for metal
+  state TEXT NOT NULL,    -- 'checking', 'done', 'unsure', 'dark' or 'failed'
+  container TEXT,         -- metal, paper or plastic. When unsure, the one it looks like most
+  confidence REAL,        -- how sure the model is, 0 to 1
   label TEXT              -- what a person says it really was
 );
 CREATE TABLE IF NOT EXISTS emptied (container TEXT PRIMARY KEY, item INTEGER, time REAL);
@@ -49,14 +49,15 @@ def save_setting(name, value):
 
 
 def add_item(photo, source):
-    item = _run("INSERT INTO items (time, source, state) VALUES (?, ?, 'checking')", time.time(), source).lastrowid
-    photo.save(PHOTOS / f"{item}.png")
+    with _lock:  # nobody sees the item before its photo is saved
+        item = _run("INSERT INTO items (time, source, state) VALUES (?, ?, 'checking')", time.time(), source).lastrowid
+        photo.save(PHOTOS / f"{item}.png")
     return item
 
 
-def finish_item(item, container, confidence):
+def finish_item(item, state, container, confidence):
     _run("UPDATE items SET state = ?, container = ?, confidence = ? WHERE id = ?",
-         "done" if container else "failed", container, confidence, item)
+         state, container, confidence, item)
 
 
 def label_item(item, container):

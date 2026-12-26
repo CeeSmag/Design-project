@@ -83,12 +83,10 @@ const label = (item, container) => run(`/api/items/${item.id}/label`, {container
 // ---------- drawing ----------
 function drawNow(chip) {
   const quiet = (id, text, isQuiet) => { $(id).textContent = text; $(id).classList.toggle('quiet', isQuiet); };
-  if (!chip.connected) { quiet('distance', '–', true); quiet('metal', '–', true); return; }
+  if (!chip.connected) { quiet('distance', '–', true); return; }
   if (!chip.distance) quiet('distance', 'No echo, check the sensor wires', true);
   else if (chip.distance > 400) quiet('distance', 'Nothing in range', true);
   else quiet('distance', `${chip.distance.toFixed(1)} cm`, false);
-  if (!chip.metal_connected) quiet('metal', 'Detector not connected', true);
-  else quiet('metal', chip.metal ? 'Metal found' : 'No metal', !chip.metal);
 }
 function drawMoves(chip) {
   const group = (title, buttons) => make('div', {}, make('h3', {textContent: title}), make('div', {}, ...buttons));
@@ -117,7 +115,9 @@ function drawItem(item) {
   const answer = make('p', {className: 'answer'});
   let detail;
   if (item.state === 'checking') { answer.append('Checking'); detail = 'Deciding what it is'; }
-  else if (item.state === 'failed') { answer.append('No answer'); detail = state.model.ready ? 'The model could not decide' : 'The paper and plastic model is not connected yet'; }
+  else if (item.state === 'failed') { answer.append('No answer'); detail = state.model.ready ? 'The model could not decide' : 'The model did not start'; }
+  else if (item.state === 'dark') { answer.append('Too dark'); detail = 'The camera sees almost nothing. Check the lens and the light'; }
+  else if (item.state === 'unsure') { answer.append('Not sure'); detail = `It looks most like ${item.container}, but only ${Math.round(item.confidence * 100)}%`; }
   else {
     const mark = make('i'); mark.style.setProperty('--c', `var(--${item.container})`);
     answer.append(mark, NAMES[item.container]);

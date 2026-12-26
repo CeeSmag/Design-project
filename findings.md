@@ -15,12 +15,12 @@ How to read this file:
 |---|---|
 | 1. Distance sensor | **Working** since 2026-12-23. Details in section 2 |
 | 2. Camera | **Working** since 2026-12-24 with `smart_bin_program`. Photos are 320 x 240. Details in section 6 |
-| Metal detector | **Not used any more** since 2026-12-25. It reported metal all the time, also after the repairs. Section 5 |
+| Metal detector | **Not used any more** since 2026-12-25. It reported metal all the time, also after the repairs. The bin sorts with the camera only. Section 5 |
+| Model for metal, paper and plastic | Runs in the web app since 2026-12-25, about 10 ms per photo. **Not tested with real items yet.** `web_app/waste_model/SOURCE.md` |
 | Yellow motor | **Working** since 2026-12-25, both ways, from the batteries through the L298N. Section 8 |
 | Servos | All three **working** since 2026-12-25. The LM2596 was last measured at 5.9V and should be at 5.0V. New batteries since 2026-12-25: **two 18650 cells, 7.4V**. Sections 4 and 8, and `wiring-guide-with-battery.html` |
 | Screen | Removed from the project by you |
 | Web app | **Working** over USB since 2026-12-24, in `web_app`. Live view 2.4 photos a second, a photo without compression takes 2.5 seconds |
-| Paper and plastic model | Not connected yet, goes into `web_app/model.py` |
 | Motor limit | The chip switches the motor off after 3.0 seconds by itself, measured on the empty pin D12 |
 
 **Your resistors are one 470Ω, one 1kΩ and one 10kΩ.** All three are used by the distance sensor, so later stages cannot count on a spare one.
