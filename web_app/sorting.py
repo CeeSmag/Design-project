@@ -20,6 +20,7 @@ class ItemWatcher:
     def __init__(self):
         self.item_is_here = True           # so an item that lies there when we start is not counted
         self.arrived = threading.Event()   # set when an item comes. Whoever handles the item clears it
+        self.first_near = self.confirmed = 0  # time.perf_counter() of the first and the last reading of an arrival
         self._readings = 0
 
     def new_distance(self, distance, nearest):
@@ -28,9 +29,12 @@ class ItemWatcher:
             return
         near = distance <= nearest
         self._readings = self._readings + 1 if near != self.item_is_here else 0
+        if near and self._readings == 1:
+            self.first_near = time.perf_counter()
         if self._readings >= READINGS_TO_BE_SURE:
             self.item_is_here, self._readings = near, 0
             if near:
+                self.confirmed = time.perf_counter()
                 self.arrived.set()
 
 
@@ -42,6 +46,7 @@ class Sorter:
         self.watcher = ItemWatcher()
         self.paused = False                # while the Operation station handles the items
         self.last_problem = None
+        self.times = {}                    # of the last item, for timing.py
         chip.listeners.append(self._new_distance)
         threading.Thread(target=self._check_arrivals, name="arrivals", daemon=True).start()
 
@@ -51,6 +56,7 @@ class Sorter:
     def check_item(self, source):
         """Take a photo and decide. Returns the number of the item."""
         with self.busy:
+            self.times = {}
             item = history.add_item(self.chip.take_photo(), source)
             self.tell_pages()
             history.finish_item(item, *self._ask_model(item))
@@ -66,11 +72,17 @@ class Sorter:
             with Image.open(history.PHOTOS / f"{item}.png") as photo:
                 if ImageStat.Stat(photo.convert("L")).mean[0] < TOO_DARK:
                     return "dark", None, None
-                scores = model.predict(photo.convert("RGB"))
+                colours = photo.convert("RGB")
+                began = time.perf_counter()
+                scores = model.predict(colours)
+                self.times["O6b_inference"] = time.perf_counter() - began
+            began = time.perf_counter()
             scores = {name: float(scores[name]) for name in history.CONTAINERS}
             best = max(scores, key=scores.get)
             self.model_problem = None
-            return "done" if scores[best] >= SURE_ENOUGH else "unsure", best, scores[best]
+            verdict = "done" if scores[best] >= SURE_ENOUGH else "unsure"
+            self.times["O7_verification"] = time.perf_counter() - began
+            return verdict, best, scores[best]
         except Exception as error:  # whatever goes wrong inside the model, the web app keeps running
             traceback.print_exc()
             self.model_problem = f"{type(error).__name__}: {error}"

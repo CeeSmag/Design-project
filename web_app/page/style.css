@@ -52,8 +52,10 @@ label{display:block;margin:12px 0}
 .moves h3{font-size:1rem;margin:0}
 .moves output{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .moves output.quiet{font-weight:400;color:var(--muted)}
-.moves label{display:grid;grid-template-columns:3.5em minmax(0,1fr) 3.5em;align-items:center;gap:12px;margin:0}
+.moves label,.moves .measure{display:grid;grid-template-columns:3.5em minmax(0,1fr) 3.5em;align-items:center;gap:12px;margin:0}
 .moves label output{text-align:right}
+.moves p{margin:12px 0 6px;font-size:.9rem}
+.moves .measure input{min-width:0;padding:4px 8px}
 .moves .buttons{display:flex;gap:6px;margin-top:8px}
 .moves button{flex:1;padding:8px 6px}
 input[type=range]{display:block;width:100%;margin:0;padding:0;border:0;background:none;accent-color:var(--ink);cursor:pointer}

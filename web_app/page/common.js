@@ -17,7 +17,8 @@ const button = (text, onclick, properties = {}) => make('button', {type: 'button
 const pressed = (element, on) => { element.setAttribute('aria-pressed', on); return element; };
 const named = (element, name) => { element.setAttribute('aria-label', name); return element; };
 const slider = (min, max, step, value) => make('input', {type: 'range', min, max, step, value});  // value last, it must fit the others
-const sideOf = angle => angle === 0 ? 'Middle' : `${Math.abs(angle)}° ${angle < 0 ? 'left' : 'right'}`;
+const degrees = angle => `${angle}°`;
+const inSeconds = value => `${+value.toFixed(2)} s`;
 const clock = time => new Date(time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
 const photoOf = item => make('img', {src: `/photos/${item.id}.png`, alt: ''});
 

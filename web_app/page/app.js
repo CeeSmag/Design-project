@@ -1,5 +1,9 @@
 'use strict';
-const SERVOS = ['Gate servo 1', 'Gate servo 2', 'Gate servo 3'];
+const SERVOS = ['Servo 1', 'Servo 2, metal door', 'Servo 3, metal lock'];
+// The yellow motor has no sensor. Its degrees come from the time of one full turn, and are right only at the speed of that measurement.
+const measuredAt = speed => state.settings.full_turn > 0 && speed === state.settings.full_turn_speed;
+const turnIn = (seconds, speed) => measuredAt(speed) ? Math.round(seconds / state.settings.full_turn * 360) : null;
+const timeFor = angle => Math.min(state.limits.chip_longest, Math.max(0.1, Math.round(angle / 360 * state.settings.full_turn * 1000) / 1000));
 let chosen = null;
 
 // ---------- live view ----------
@@ -51,7 +55,7 @@ let controls = [];  // made once, so that a slider is never replaced while someo
 function servoControl(servo, name, farthest) {
   // A slider gives many angles in a row. We send the newest one as soon as the chip is done with the one before.
   let next, sending = false, dragging = false, waitForNews = false;
-  const place = named(slider(-farthest, farthest, 1, 0), `${name}, angle`), now = make('output');
+  const place = named(slider(0, farthest, 1, 0), `${name}, angle`), now = make('output');
   async function turn(angle) {
     next = angle;
     if (angle !== null) place.value = angle;
@@ -67,15 +71,15 @@ function servoControl(servo, name, farthest) {
     draw();
   }
   function show(angle) {
-    now.textContent = angle === null ? 'Off' : sideOf(angle);
+    now.textContent = angle === null ? 'Off' : degrees(angle);
     now.classList.toggle('quiet', angle === null);
     place.setAttribute('aria-valuetext', now.textContent);
   }
-  const step = degrees => () => turn(Math.max(-farthest, Math.min(farthest, place.valueAsNumber + degrees)));
+  const step = change => () => turn(Math.max(0, Math.min(farthest, place.valueAsNumber + change)));
   place.oninput = () => turn(place.valueAsNumber);
   place.onpointerdown = () => { dragging = true; };
   place.onpointerup = place.onpointercancel = place.onchange = () => { dragging = false; };
-  const buttons = [button('5° left', step(-5)), button('Middle', () => turn(0)), button('5° right', step(5)), button('Off', () => turn(null))];
+  const buttons = [button('−5°', step(-5)), button('+5°', step(5)), button('0°', () => turn(0)), button(degrees(farthest), () => turn(farthest)), button('Off', () => turn(null))];
   buttons.forEach(each => named(each, `${name}, ${each.textContent}`));
   return {
     element: make('div', {}, make('div', {className: 'title'}, make('h3', {textContent: name}), now), place, make('div', {className: 'buttons'}, ...buttons)),
@@ -92,24 +96,56 @@ function servoControl(servo, name, farthest) {
   };
 }
 function motorControl(slowest, longest) {
-  const time = slider(0.1, longest, 0.1, 1), speed = slider(slowest, 100, 5, 100), now = make('output');
-  const row = (text, input, write) => {
-    const value = make('output');
-    (input.oninput = () => { value.textContent = write(input.valueAsNumber); input.setAttribute('aria-valuetext', value.textContent); })();
-    return make('label', {}, make('span', {textContent: text}), input, value);
+  const turn = slider(5, 360, 5, 90), time = slider(0.1, longest, 0.1, 1), speed = slider(slowest, 100, 5, state.settings.full_turn_speed || 100);
+  const now = make('output'), help = make('p', {className: 'muted'});
+  const counted = named(make('input', {type: 'number', min: 0.1, step: 'any', inputMode: 'decimal'}), 'Turns you counted in the last run');
+  let seconds = 1, lastRun = null, measured;
+  const row = (text, input) => {
+    input.output = make('output');
+    return make('label', {}, make('span', {textContent: text}), input, input.output);
   };
-  const buttons = ['backward', 'forward'].map(direction => named(button(direction[0].toUpperCase() + direction.slice(1),
-    () => run('/api/motor', {direction, speed: speed.valueAsNumber, seconds: time.valueAsNumber})), `Yellow motor, ${direction}`));
+  const write = (input, text) => { input.output.textContent = text; input.setAttribute('aria-valuetext', text); };
+  function show() {
+    const {full_turn, full_turn_speed} = state.settings, angle = turnIn(seconds, speed.valueAsNumber);
+    turn.disabled = angle === null;
+    write(turn, angle === null ? '–' : degrees(angle));
+    write(time, inSeconds(seconds));
+    write(speed, `${speed.value}%`);
+    counted.disabled = save.disabled = !lastRun;
+    help.textContent = angle !== null ? 'The degrees are about right, because the motor has no sensor. To measure again, run it, count its turns and press Save.'
+      : lastRun ? `Count the turns of this run (${inSeconds(lastRun.seconds)} at ${lastRun.speed}%), write them here and press Save.`
+      : full_turn ? `The degrees were measured at ${full_turn_speed}% speed. Choose that speed, or run the motor and count again.`
+      : 'To use degrees, first run the motor for 3 seconds and count its turns.';
+  }
+  turn.oninput = () => { seconds = timeFor(turn.valueAsNumber); time.value = seconds; show(); };
+  const follow = () => { turn.value = turnIn(seconds, speed.valueAsNumber) ?? turn.value; show(); };  // the turn shows what the time and speed give
+  time.oninput = () => { seconds = time.valueAsNumber; follow(); };
+  speed.oninput = follow;
+  const start = async direction => {
+    const asked = {speed: speed.valueAsNumber, seconds};
+    await run('/api/motor', {direction, ...asked});
+    lastRun = problem ? null : asked;
+    show();
+  };
+  const save = named(button('Save', async () => {
+    await run('/api/motor/measured', {...lastRun, turns: counted.valueAsNumber});
+    if (!problem) { lastRun = null; counted.value = ''; }
+    show();
+  }), 'Save the turns you counted');
+  const buttons = ['backward', 'forward'].map(direction => named(button(direction[0].toUpperCase() + direction.slice(1), () => start(direction)), `Yellow motor, ${direction}`));
   return {
     element: make('div', {}, make('div', {className: 'title'}, make('h3', {textContent: 'Yellow motor'}), now),
-      row('Time', time, value => `${value.toFixed(1)} s`), row('Speed', speed, value => `${value}%`), make('div', {className: 'buttons'}, ...buttons)),
-    forget() {}, news() {},
+      row('Turn', turn), row('Time', time), row('Speed', speed), make('div', {className: 'buttons'}, ...buttons),
+      help, make('div', {className: 'measure'}, make('span', {textContent: 'Turns'}), counted, save)),
+    forget() { lastRun = null; show(); },  // a stopped run was too short to count
+    news() {},
     draw(chip) {
-      const running = chip.connected && chip.motor !== 'stopped';
+      const running = chip.connected && chip.motor !== 'stopped', newest = JSON.stringify([state.settings.full_turn, state.settings.full_turn_speed]);
       time.max = state.limits.chip_longest;
       now.textContent = !chip.connected ? '–' : running ? `Running ${chip.motor}` : 'Stopped';
       now.classList.toggle('quiet', !running);
       buttons.forEach((each, index) => { each.disabled = !chip.connected; pressed(each, running && chip.motor === ['backward', 'forward'][index]); });
+      if (newest !== measured) { measured = newest; follow(); }
     },
   };
 }

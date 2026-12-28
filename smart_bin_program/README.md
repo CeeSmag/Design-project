@@ -9,6 +9,7 @@ The program for the ESP32, with every part of the bin in it. If it is ever remov
 | `camera.cpp`, `camera.h` | Everything about the OV7670 camera: its settings, and how a photo is read |
 | `live_photo.cpp`, `live_photo.h` | The live view: quick photos, slightly compressed |
 | `moving_parts.cpp`, `moving_parts.h` | The three servos, to any angle, and the yellow motor, with its time, its speed and its limit of 20 seconds |
+| `timing.cpp`, `timing.h` | Notes how long the photo and the movements take, for timing a cycle |
 | `laptop_link.cpp`, `laptop_link.h` | The connection to the laptop: USB, or Wi-Fi |
 | `wifi_settings.h` | The name and password of your hotspot. **Not on GitHub**, make it from `wifi_settings.example.h` |
 | `test_parts.py` | Runs on the laptop, over USB. Tests the parts and saves photos in `pictures` |

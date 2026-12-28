@@ -9,8 +9,12 @@ CONTAINERS = ("metal", "paper", "plastic")
 FOLDER = Path(os.environ.get("SMART_BIN_DATA", Path(__file__).resolve().parent / "data"))
 PHOTOS = FOLDER / "photos"
 DEFAULT_SETTINGS = {"automatic": 0, "item_distance": 15,       # the main page
-                    "station_distance": 20, "station_wait": 1}  # the Operation station, in cm and seconds
-DEFAULT_SCRIPT = {"closed_angle": 0, "open_angle": 45, "direction": "forward", "seconds": 2, "speed": 100, "go_back": False}
+                    "station_distance": 20, "station_wait": 1,  # the Operation station, in cm and seconds
+                    "door_closed": 0, "door_open": 90, "lock_open": 0, "lock_closed": 90,  # degrees, the two servos of the metal door
+                    "paper_turn": 95, "plastic_turn": -90,  # degrees that the disc turns from metal. Above 0 is right, below 0 left
+                    "full_turn": 0, "full_turn_speed": 0}  # seconds for one full turn of the motor, at this speed. 0 is not measured
+DOOR_ANGLES = ("door_closed", "door_open", "lock_open", "lock_closed")
+TURNS = ("paper_turn", "plastic_turn")
 
 PHOTOS.mkdir(parents=True, exist_ok=True)
 _lock = threading.RLock()
@@ -28,10 +32,6 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE TABLE IF NOT EXISTS emptied (container TEXT PRIMARY KEY, item INTEGER, time REAL);
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value REAL);
-CREATE TABLE IF NOT EXISTS scripts (  -- what the Operation station does with each kind
-  container TEXT PRIMARY KEY, servo INTEGER, closed_angle INTEGER, open_angle INTEGER,
-  direction TEXT, seconds REAL, speed INTEGER, go_back INTEGER
-);
 UPDATE items SET state = 'failed' WHERE state = 'checking';
 """)
 
@@ -52,17 +52,6 @@ def settings():
 
 def save_setting(name, value):
     _run("INSERT OR REPLACE INTO settings VALUES (?, ?)", name, value)
-
-
-def scripts():
-    """What the Operation station does with metal, paper and plastic. At first, every kind has its own servo."""
-    saved = {row.pop("container"): {**row, "go_back": bool(row["go_back"])} for row in _rows("SELECT * FROM scripts")}
-    return {name: saved.get(name) or {"servo": number, **DEFAULT_SCRIPT} for number, name in enumerate(CONTAINERS, 1)}
-
-
-def save_script(container, script):
-    _run("INSERT OR REPLACE INTO scripts VALUES (?, ?, ?, ?, ?, ?, ?, ?)", container, script["servo"], script["closed_angle"],
-         script["open_angle"], script["direction"], script["seconds"], script["speed"], script["go_back"])
 
 
 def add_item(photo, source):

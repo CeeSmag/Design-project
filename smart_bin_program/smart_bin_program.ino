@@ -15,6 +15,7 @@
 #include "laptop_link.h"
 #include "live_photo.h"
 #include "moving_parts.h"
+#include "timing.h"
 #include <esp_rom_crc.h>
 
 const int VOLTAGE_TEST_PIN = 12;  // printed D12. No part uses it. Never more than 3.3V, and no wire on it while the ESP32 starts
@@ -101,16 +102,21 @@ void testCamera() {
 
 void sendPhoto(bool colourBars) {
   const char* name = colourBars ? "bars" : "photo";
+  unsigned long captureTime = 0;
+  timingNewPhoto();
   bool complete = makeCameraReady();
   if (complete) {
     if (colourBars) showColourBars(true);
+    unsigned long captureStarted = millis();
     complete = takePhoto();
+    captureTime = millis() - captureStarted;
     if (colourBars) showColourBars(false);
   }
   if (!complete) {
     laptop.printf("RESULT %s FAIL %s\n", name, cameraProblem());
     return;
   }
+  unsigned long sendingStarted = millis();
   uint32_t checksum = 0;
   static uint32_t bytes[LINE_BYTES / 4];
   for (int line = 0; line < PHOTO_HEIGHT; line++) {
@@ -124,6 +130,8 @@ void sendPhoto(bool colourBars) {
     stopIfAskedWhileSending();
   }
   laptop.printf("\nRESULT %s OK picture sent\n", name);
+  laptop.flush();  // wait until the last bytes have left, so that the sending time is complete
+  timingPhoto(captureTime, millis() - sendingStarted);
 }
 
 // ---------- everything at the same time ----------
@@ -159,6 +167,7 @@ void sendStatus() {
     if (servoPulse(servo)) laptop.printf(" servo%d=%d", servo + 1, servoAngle(servo));
     else laptop.printf(" servo%d=off", servo + 1);
   }
+  timingPrint(laptop);
   laptop.println();
 }
 
@@ -184,6 +193,7 @@ bool moveAsAsked(const String& command) {
     else if (position == "off") switchServoOff(servo - 1);
     else if (sscanf(word, "%d", &angle) == 1) turnServo(servo - 1, angle);
     else return false;
+    timingServoWord();
   }
   laptop.println("RESULT move OK");
   return true;

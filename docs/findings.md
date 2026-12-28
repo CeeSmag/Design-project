@@ -21,8 +21,8 @@ How to read this file:
 | Servos | All three **working** since 2026-12-25. You set the LM2596 to 5.0V on 2026-12-26, before that it was at 5.9V. New batteries since 2026-12-25: **two 18650 cells, 7.4V**. Sections 4 and 8, and `wiring-guide.html` |
 | Screen | Removed from the project by you |
 | Web app | **Working** over USB since 2026-12-24, in `web_app`. Live view 2.5 photos a second, a photo without compression takes about 2.5 seconds |
-| Wi-Fi | **Working** since 2026-12-26 through the hotspot of your phone, with USB as the power. Live view 2.5 photos a second, a photo takes 1.3 seconds. **Not tested on batteries only yet** |
-| Operation station | Built on 2026-12-26: photo, answer, then the script of that kind with its own gate. Tested with a pretend chip only. **Not tested with the real parts yet** |
+| Wi-Fi | **Working** since 2026-12-26 through the hotspot of your phone, with USB as the power. Live view 2.5 photos a second, a photo takes 1.3 seconds. **Works on batteries only** since 2026-12-28, with nothing moving yet |
+| Operation station | Built on 2026-12-26, and changed to your real bin on 2026-12-28: metal falls through a door (servo 2 drops it, servo 3 locks it), and the motor turns the disc 95° right to paper and 90° left to plastic. Tested with a pretend chip only. **Not tested with the real parts yet**. **Unconfirmed:** that forward turns the disc to the right |
 | Motor limit | 20 seconds since 2026-12-26, because you asked for it. Before that 3 seconds, measured on the empty pin D12. Measured on the chip without batteries: the signal went off after 20.03 seconds. The chip also stops the motor when it hears nothing from the laptop for 2 seconds. Measured over Wi-Fi without batteries: the signal was still on after 1.5 seconds of silence, and off after 2.4. **The motor itself has not run for 20 seconds yet** |
 
 **Your resistors are one 470Ω, one 1kΩ and one 10kΩ.** All three are used by the distance sensor, so later stages cannot count on a spare one.
@@ -82,7 +82,7 @@ So the ESP32 ends of those signal wires are probably not just one pin off. Left 
 
 **Third run, 2026-12-24: distance sensor and camera both work.** The sensor answered after its wires were checked and USB was plugged in again. Which wire it was is not known. From now on the program is `smart_bin_program`, which replaces `all_parts` and the stage programs.
 
-**Without USB (the wiring is planned, not built or tested):** `wiring-guide-without-usb.html` adds one wire, from the LM2596 output (the row under 25) to the left + lane. Then the batteries power everything.
+**Without USB (built on 2026-12-28, see the tests below):** `wiring-guide-without-usb.html` adds one wire, from the LM2596 output (the row under 25) to the left + lane. Then the batteries power everything.
 
 - **Documented:** Espressif's similar board may get power from USB or from its 5V pin, but only one at a time. Otherwise the board or the supply can be damaged [31]. So before USB goes in, the batteries come out and the new wire is pulled out.
 - **Calculated:** three stuck servos (1.08 A) and the 320 mA above make 1.4 A at the very most. The LM2596 board can give 1.5 A for long use [23].
@@ -101,7 +101,11 @@ All of this was measured with the real chip, USB as the power and the batteries 
 - Free memory: 51 KB. After many connections it stays at 47 KB, and it comes back after a rest. While the live view and Wi-Fi are both busy, it went down to 10 KB for a moment.
 - The program takes 60% of the chip's space (25% without Wi-Fi).
 
-Tested with a pretend chip only: a hotspot that disappears or is slow. **Unconfirmed:** whether the real chip comes back by itself after the hotspot was off, and everything on batteries only.
+**First try on batteries only, 2026-12-28:** the LM2596 gave about 4.8V (your reading), and you saw the red light of the chip on. Measured: the chip did not join the hotspot. Back on USB, with the same program and hotspot, it was on the hotspot at the first check, and the camera and the distance sensor worked. **Unconfirmed:** the cause. The voltage at VIN may drop too low when Wi-Fi starts.
+
+**Second try on batteries only, 2026-12-28: it works.** Measured, with USB out: connected over Wi-Fi, 20 of 20 pings answered, the distance sensor gave 190 cm, and the live view gave 50 photos in 30 seconds without losing the connection. That is 1.6 photos a second. **Not tested:** the servos and the motor on batteries only.
+
+Tested with a pretend chip only: a hotspot that disappears or is slow. **Unconfirmed:** whether the real chip comes back by itself after the hotspot was off. The servos and the motor moved on batteries only on 2026-12-28, one at a time.
 
 Two things had to change for Wi-Fi:
 
@@ -244,6 +248,8 @@ The ESP32 did not restart. The chip cannot feel whether a servo moves, so you wa
 
 **Any angle, since 2026-12-26:** the web app turns each servo to any angle. The pulses stay from 1 to 2 ms, because further out a servo can hit its end, draw a lot of current and strip its gears [11]. Tested the same day at 30° left, 30° right and the middle: all three servos moved (seen by you).
 
+- **From 0° to 90°, since 2026-12-28:** the web app now shows 0° as closed and 90° as open for all servos. The chip still counts from the middle: for servo 1 these are 45° left and 45° right there, all that it allows. You put in another servo 1 that day, because the gears of the first one sounded stuck. The chip accepted the whole turn over Wi-Fi, on batteries. **You saw that a turn of 60° on that scale is not 60° in reality.** How far it really turns is not measured yet.
+- **Servos 2 and 3 open to the left, since 2026-12-28:** you saw that they went to the right from 0° to 90°, and wanted the left. The web app now turns them around: 0° is 45° right for the chip, and 90° is 45° left. Servo 1 still opens to the right. Tested with a pretend chip only, not on the real servos yet.
 - **Unconfirmed:** the degrees on the page. They count 1 to 2 ms as 90° in total, 45° to each side. One seller says the same pulses give 180° [11], so your servos may turn up to twice as far as the page says. Measure it once with a protractor.
 
 **Servos that disturb each other, 2026-12-26.** You saw that a command for one servo also moved another one, that some servos kept moving at 5° right, and that the speed was not right.
@@ -351,6 +357,8 @@ Removed from the project on 2026-12-23.
 - **Unconfirmed:** that the 5V enable jumper is off. Look at the board before the next use.
 
 **Time and speed, since 2026-12-26:** the web app sets how long the motor runs (0.1 to 3.0 seconds then, 20.0 since later that day) and how fast (30 to 100%). The chip switches the signal on and off 1000 times a second, and the speed says for how much of that time it is on. The motor has no sensor that counts its turns, so the same time and speed give about the same distance, not exactly.
+
+**In degrees, since 2026-12-28:** the web app works out the time for a turn from one measurement: how many turns the motor makes in 3 seconds, at one speed. The chip still gets only a time. Measured the same day, on batteries and over Wi-Fi: 3 turns forward in 3 seconds at 100% speed (counted by you), so 90° takes 0.25 seconds (calculated). The connection stayed. The chip ends a run within 0.03 seconds of the time, which is about 11° at this speed (calculated). **Unconfirmed:** how exact a turn of 90° really is, and whether backward is as fast as forward.
 
 Measured on the chip: set to 0.3, 1.0 and 2.5 seconds, it switched the motor off within 0.03 seconds of that time. The motor turned both ways, at speeds from 40 to 100% (seen by you).
 

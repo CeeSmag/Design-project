@@ -20,7 +20,9 @@ PAUSE_BETWEEN_STATUS = 0.3  # seconds, when nobody watches the live view
 LONGEST_LIVE = 1.5          # seconds of live view, then a short pause for the distance
 LIVE_WHILE_MOVING = 0.7     # the same while the motor runs, because the chip stops it when we are silent for 2 seconds
 # The limits for the moving parts. The chip has its own copy of the angle and the time in moving_parts.h, and never goes past them.
-FARTHEST_ANGLE = 45       # degrees to each side of the middle
+WIDEST_ANGLE = 90         # degrees. For the web app a servo turns from 0 to this
+CLOSED_ANGLE = {1: -45, 2: 45, 3: 45}  # where that 0 is for the chip. It counts from the middle, up to 45 to each side
+OPENS_TO = {1: 1, 2: -1, 3: -1}        # 1 opens to the right, -1 to the left
 LONGEST_MOTOR_RUN = 20.0  # seconds. The chip says in its status how long it really allows
 OLD_MOTOR_RUN = 3.0       # seconds, for a program on the chip that does not say it
 PHOTO_HEIGHT = 240        # lines
@@ -67,10 +69,10 @@ class Chip:
         return self._ask("photo", 40)
 
     def turn_servo(self, servo, angle, cancelled=None):
-        """Below 0 is left, 0 the middle, above 0 right. None switches the servo off.
+        """From 0 to WIDEST_ANGLE. None switches the servo off.
 
         cancelled is an Event. Once it is set, the chip does not get this movement any more."""
-        self._ask(f"servo {servo} {'off' if angle is None else angle}", 10, moves=True, cancelled=cancelled)
+        self._ask(f"servo {servo} {'off' if angle is None else CLOSED_ANGLE[servo] + OPENS_TO[servo] * angle}", 10, moves=True, cancelled=cancelled)
 
     def run_motor(self, direction, speed, seconds, cancelled=None):
         """Returns when the motor has started. The chip switches it off after the time."""
@@ -250,10 +252,12 @@ class Chip:
                 with self.lock:
                     self.status = {
                         "distance": float(values["distance"]), "motor": values["motor"], "speed": int(values["speed"]),
-                        "servos": [None if values[f"servo{n}"] == "off" else int(values[f"servo{n}"]) for n in (1, 2, 3)], "camera": values["camera"] == "1",
+                        "servos": [None if values[f"servo{n}"] == "off" else (int(values[f"servo{n}"]) - CLOSED_ANGLE[n]) * OPENS_TO[n] for n in (1, 2, 3)], "camera": values["camera"] == "1",
                         "stops": int(values["stops"]), "memory": int(values["memory"]),
                         "longest": int(values["longest"]) / 1000 if "longest" in values else OLD_MOTOR_RUN,
-                        "wifi": values.get("wifi", "off")}
+                        "wifi": values.get("wifi", "off"),
+                        # seconds, measured by the chip, see timing.py. An older program sends none
+                        "times": {name[2:]: int(value) / 1000 for name, value in values.items() if name.startswith("t_") and int(value) >= 0}}
                     self.lock.notify_all()
         self._tell_listeners()
 

@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import history
-from chip import FARTHEST_ANGLE, LONGEST_MOTOR_RUN, SLOWEST_MOTOR, Chip, ChipProblem
+from chip import LONGEST_MOTOR_RUN, SLOWEST_MOTOR, WIDEST_ANGLE, Chip, ChipProblem
 from sorting import FARTHEST_ITEM, Sorter
 from station import Station
 
@@ -34,6 +34,7 @@ PAGE_FILES = {
 }
 LARGEST_REQUEST = 10_000  # bytes
 USUAL_MOTOR_RUN = 3       # seconds, when nobody says how long
+SMALLEST_TURN = 5         # degrees of the disc
 LONGEST_WAIT = 5          # seconds between noticing an item and taking the photo
 
 news = threading.Condition()
@@ -57,12 +58,14 @@ def state():
     settings, chip_state = history.settings(), chip.state()
     return {
         "chip": chip_state,
-        "limits": {"angle": FARTHEST_ANGLE, "slowest": SLOWEST_MOTOR, "longest": LONGEST_MOTOR_RUN,
+        "limits": {"angle": WIDEST_ANGLE, "slowest": SLOWEST_MOTOR, "longest": LONGEST_MOTOR_RUN,
                    "chip_longest": chip_state.get("longest", LONGEST_MOTOR_RUN)},
         "model": sorter.state(),
-        "settings": {"automatic": bool(settings["automatic"]), "item_distance": settings["item_distance"]},
+        "settings": {"automatic": bool(settings["automatic"]), "item_distance": settings["item_distance"],
+                     "full_turn": settings["full_turn"], "full_turn_speed": settings["full_turn_speed"]},
         "automatic_problem": sorter.last_problem,
-        "station": {**station.state(), "distance": settings["station_distance"], "wait": settings["station_wait"], "scripts": history.scripts()},
+        "station": {**station.state(), "distance": settings["station_distance"], "wait": settings["station_wait"],
+                    **{name: settings[name] for name in (*history.DOOR_ANGLES, *history.TURNS)}},
         **history.summary(),
     }
 
@@ -117,13 +120,20 @@ def move_motor(data):
                    number(data, "seconds", 0.1, LONGEST_MOTOR_RUN))
 
 
+def measure_motor(data):
+    """Somebody counted the turns of one run. The pages work out the motor's degrees from this, for this speed only."""
+    turns, speed = number(data, "turns", 0.1, 200), whole_number(data, "speed", SLOWEST_MOTOR, 100)
+    history.save_setting("full_turn", number(data, "seconds", 0.1, LONGEST_MOTOR_RUN) / turns)
+    history.save_setting("full_turn_speed", speed)
+
+
 def move_servo(data):
     only_when_station_is_off()
     servo = data.get("servo")
     if type(servo) is not int or servo not in (1, 2, 3):
         raise BadRequest("servo must be 1, 2 or 3")
     off = "angle" in data and data["angle"] is None
-    chip.turn_servo(servo, None if off else round(number(data, "angle", -FARTHEST_ANGLE, FARTHEST_ANGLE)))
+    chip.turn_servo(servo, None if off else round(number(data, "angle", 0, WIDEST_ANGLE)))
 
 
 def change_settings(data):
@@ -143,8 +153,8 @@ def start_station(data):
     station.start()
 
 
-def try_script(data):
-    station.try_script(choice(data, "container", history.CONTAINERS))
+def try_kind(data):
+    station.try_kind(choice(data, "container", history.CONTAINERS))
 
 
 def change_station(data):
@@ -152,18 +162,14 @@ def change_station(data):
         history.save_setting("station_distance", number(data, "distance", 3, FARTHEST_ITEM))
     if "wait" in data:
         history.save_setting("station_wait", number(data, "wait", 0, LONGEST_WAIT))
-
-
-def change_script(data, container):
-    only_when_station_is_off()
-    history.save_script(container, {
-        "servo": whole_number(data, "servo", 1, 3),
-        "closed_angle": whole_number(data, "closed_angle", -FARTHEST_ANGLE, FARTHEST_ANGLE),
-        "open_angle": whole_number(data, "open_angle", -FARTHEST_ANGLE, FARTHEST_ANGLE),
-        "direction": choice(data, "direction", ("forward", "backward")),
-        "seconds": round(number(data, "seconds", 0.1, LONGEST_MOTOR_RUN), 1),
-        "speed": whole_number(data, "speed", SLOWEST_MOTOR, 100),
-        "go_back": yes_or_no(data, "go_back")})
+    changed = {name: whole_number(data, name, 0, WIDEST_ANGLE) for name in history.DOOR_ANGLES if name in data}
+    changed.update({name: whole_number(data, name, -360, 360) for name in history.TURNS if name in data})
+    if any(abs(changed.get(name, 360)) < SMALLEST_TURN for name in history.TURNS):
+        raise BadRequest(f"The disc must turn at least {SMALLEST_TURN} degrees")
+    if changed:
+        only_when_station_is_off()
+    for name, value in changed.items():
+        history.save_setting(name, value)
 
 
 def empty_container(data):
@@ -179,13 +185,13 @@ ACTIONS = {
     r"/api/check": check_item,
     r"/api/stop": stop,
     r"/api/motor": move_motor,
+    r"/api/motor/measured": measure_motor,
     r"/api/servo": move_servo,
     r"/api/settings": change_settings,
     r"/api/empty": empty_container,
     r"/api/station/start": start_station,
-    r"/api/station/try": try_script,
+    r"/api/station/try": try_kind,
     r"/api/station/settings": change_station,
-    r"/api/station/scripts/(metal|paper|plastic)": change_script,
     r"/api/items/(\d{1,15})/label": label_item,
 }
 

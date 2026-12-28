@@ -1,4 +1,5 @@
 #include "moving_parts.h"
+#include "timing.h"
 #include <esp_timer.h>
 
 const int SERVO_PULSES_PER_SECOND = 50;
@@ -66,6 +67,7 @@ static void setMotor(int newDirection, int speed) {
   if (newDirection < 0) writeMotorPin(MOTOR_BACKWARD_PIN, MOTOR_CHANNEL + 1, speed);
   direction = newDirection;
   speedNow = newDirection ? speed : 0;
+  timingMotor(newDirection != 0);
 }
 
 void laptopIsThere() { lastSign = millis(); }

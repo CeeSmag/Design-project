@@ -39,13 +39,13 @@
       <label class="switch"><input type="checkbox" id="automatic"> Take a photo when an item arrives</label>
       <label class="number">An item is here when something is closer than
         <span><input type="number" id="item-distance" min="3" max="100" step="1" inputmode="numeric"> cm</span></label>
-      <p class="muted">This only takes a photo and decides what it is. The <a href="/station">Operation station</a> also opens the gates and runs the motor.</p>
+      <p class="muted">This only takes a photo and decides what it is. The <a href="/station">Operation station</a> also drops the metal door and turns the disc.</p>
     </section>
   </div>
 
   <section aria-labelledby="move-title">
     <h2 id="move-title">Move the parts</h2>
-    <p class="muted">Needs the batteries. A servo follows its slider at once, so keep your fingers away from the moving parts.</p>
+    <p class="muted">Needs the batteries. A servo follows its slider at once, so keep your fingers away from the moving parts. Servo 2 drops the metal door at 90°, and servo 3 locks it at 90°. Unlock it before you drop it.</p>
     <div class="moves" id="moves"></div>
   </section>
 

@@ -1,6 +1,6 @@
 # Smart recycle bin
 
-An ESP32 with a camera, a distance sensor, three servos and a motor. A web app on the laptop shows and controls everything, over USB or over Wi-Fi through the hotspot of a phone, and a model tells metal, paper and plastic apart. On its page **Operation station**, the bin sorts by itself: every kind opens its own gate.
+An ESP32 with a camera, a distance sensor, three servos and a motor. A web app on the laptop shows and controls everything, over USB or over Wi-Fi through the hotspot of a phone, and a model tells metal, paper and plastic apart. On its page **Operation station**, the bin sorts by itself: metal falls through a door, and the disc turns to the paper or the plastic bin.
 
 ## Run the web app
 

@@ -28,11 +28,12 @@ Follow [wiring-guide.html](wiring-guide.html). **Set the LM2596 to 5.0V with a m
 
 Plug in USB first, then put the batteries in. Start the [web app](../web_app/README.md) and use the sliders under "Move the parts", one servo at a time. **Stop movement** is always at the top.
 
-Then set up the [Operation station](http://localhost:8000/station), one kind after another:
+Then set up the [Operation station](http://localhost:8000/station), one kind after another. Keep your fingers away.
 
-1. Choose the servo of its gate. Move the two sliders, press **Move here**, and look whether the gate is really closed and really open.
-2. Set the motor's direction, time and speed, and press **Try this script**.
-3. When all three scripts are right, press **Start** and put in one item.
+1. Metal: press **Move here** for unlocked, dropped, closed and locked, in this order. Look whether the door really does that. Then press **Try metal**.
+2. Put the hole of the disc above the metal bin. Press **Try paper**: it must turn to the right, stop above paper and come back. Change the degrees if it does not fit.
+3. Do the same with **Try plastic**, to the left.
+4. When all three are right, press **Start** and put in one item.
 
 ## 3. Test the model with real items
 
@@ -64,7 +65,7 @@ python3 smart_bin_program/test_parts.py together
 
 ## 6. Wi-Fi, without the USB cable
 
-Wi-Fi works since 2026-12-26 through the hotspot of your phone, Haider, while USB powers the chip. Now try it on batteries only:
+Wi-Fi works since 2026-12-26 through the hotspot of your phone, Haider, while USB powers the chip. Since 2026-12-28 it also works on batteries only, and the servos and the motor have moved that way. The connection was sometimes slow or lost, and the cause is not proven yet. Steps 1 to 5 are done, 6 is left:
 
 1. Unplug USB, with the batteries still out.
 2. Add the one new wire of [wiring-guide-without-usb.html](wiring-guide-without-usb.html).

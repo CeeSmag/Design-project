@@ -1,83 +1,84 @@
 'use strict';
-const seconds = value => `${value.toFixed(1)} s`;
-const capital = text => text[0].toUpperCase() + text.slice(1);
-const runText = (script, direction) => `${capital(direction)} for ${seconds(script.seconds)} at ${script.speed}%`;
-const other = direction => direction === 'forward' ? 'backward' : 'forward';
+const sideOf = turn => turn < 0 ? 'left' : 'right';
+const turnText = turn => `${degrees(Math.abs(turn))} to the ${sideOf(turn)}`;
 
 // What the page says at every step: a title, and one line of detail.
 const STEPS = {
   off: () => ['The station is off', 'Press Start, then put in one item at a time.'],
-  closing: () => ['Closing the gates', 'After that, the station waits for an item.'],
-  waiting: () => ['Waiting for an item', `Put one in, closer than ${state.station.distance} cm.`],
-  remove: () => ['Take the item away', `Something is still closer than ${state.station.distance} cm. The station goes on when it is gone.`],
+  closing: () => ['Getting ready', 'The metal door closes and locks first.'],
+  waiting: bin => ['Waiting for an item', `Put one in, closer than ${bin.distance} cm.`],
+  remove: bin => ['Take the item away', `Something is still closer than ${bin.distance} cm. The station goes on when it is gone.`],
   settling: () => ['An item is here', 'The photo comes in a moment.'],
   photo: () => ['Looking at the item', 'Taking the photo and deciding what it is.'],
-  open: (kind, script) => [`Opening the ${kind} gate`, `Servo ${script.servo} turns to ${sideOf(script.open_angle).toLowerCase()}.`],
-  motor: (kind, script) => ['Running the motor', `${runText(script, script.direction)}.`],
-  close: (kind, script) => [`Closing the ${kind} gate`, `Servo ${script.servo} turns to ${sideOf(script.closed_angle).toLowerCase()}.`],
-  back: (kind, script) => ['Going back', `${runText(script, other(script.direction))}.`],
+  unlock: bin => ['Unlocking the metal door', `Servo 3 turns to ${degrees(bin.lock_open)}.`],
+  open: bin => ['Dropping the metal door', `Servo 2 turns to ${degrees(bin.door_open)}.`],
+  close: bin => ['Closing the metal door', `Servo 2 turns to ${degrees(bin.door_closed)}.`],
+  lock: bin => ['Locking the metal door', `Servo 3 turns to ${degrees(bin.lock_closed)}.`],
+  motor: bin => [`Turning to ${bin.kind}`, `The disc turns ${turnText(bin[`${bin.kind}_turn`])}.`],
+  back: bin => ['Turning back to metal', `The disc turns ${turnText(-bin[`${bin.kind}_turn`])}.`],
 };
-const LIST = [['Item', ['waiting', 'remove', 'settling']], ['Photo', ['photo']], ['Open gate', ['open']], ['Motor', ['motor']], ['Close gate', ['close']], ['Go back', ['back']]];
+const LIST = [['Item', ['waiting', 'remove', 'settling']], ['Photo', ['photo']], ['Sort', ['unlock', 'open', 'motor']], ['Back to start', ['closing', 'close', 'lock', 'back']]];
 
-// ---------- the scripts ----------
+// ---------- one card for each kind ----------
+const SETTINGS = {metal: ['lock_closed', 'lock_open', 'door_closed', 'door_open'], paper: ['paper_turn'], plastic: ['plastic_turn']};
 const cards = {};  // made once, so that a slider is never replaced while someone drags it
-function scriptCard(kind) {
-  const {angle, slowest, longest} = state.limits, name = NAMES[kind];
-  let script, saving = 0, shown = '';
+function kindCard(kind) {
+  const name = NAMES[kind];
+  let bin, saving = 0, shown = '';
   const send = async change => {
-    script = {...script, ...change};
+    bin = {...bin, ...change};
     show();
     saving++;
-    await run(`/api/station/scripts/${kind}`, script);
-    if (!--saving && problem) { shown = ''; draw(); }  // it was refused: show the saved script again
+    await run('/api/station/settings', change);
+    if (!--saving && problem) { shown = ''; draw(); }  // it was refused: show the saved values again
   };
-  const choices = (title, key, values, text) => {
-    const buttons = values.map(value => named(button(text(value), () => send({[key]: value})), `${name}, ${title}: ${text(value)}`));
-    return {row: make('div', {className: 'choice'}, make('span', {textContent: title}), make('div', {}, ...buttons)),
-      show: () => buttons.forEach((each, index) => pressed(each, script[key] === values[index]))};
-  };
-  const slide = (title, key, input, text, ...more) => {
-    const value = make('output'), write = () => { value.textContent = text(input.valueAsNumber); input.setAttribute('aria-valuetext', value.textContent); };
+  const angle = (title, key, servo) => {
+    const input = named(slider(0, state.limits.angle, 1, 0), `${name}, ${title}`), value = make('output');
+    const write = () => { value.textContent = degrees(input.value); input.setAttribute('aria-valuetext', value.textContent); };
     input.oninput = write;
     input.onchange = () => send({[key]: input.valueAsNumber});
-    named(input, `${name}, ${title}`);
-    return {row: make('div', {className: 'slide'}, make('div', {}, make('span', {textContent: title}), value), make('div', {}, input, ...more)),
-      show() { input.value = script[key]; write(); }};
+    return {row: make('div', {className: 'slide'}, make('div', {}, make('span', {textContent: title}), value),
+      make('div', {}, input, named(button('Move here', () => run('/api/servo', {servo, angle: bin[key]})), `${title}, move servo ${servo} here`))),
+      show() { input.value = bin[key]; write(); }};
   };
-  const moveTo = (title, key) => named(button('Move here', () => run('/api/servo', {servo: script.servo, angle: script[key]})), `${name}, move the servo to its ${title} angle`);
-  const time = make('input', {type: 'number', min: 0.1, max: longest, step: 0.1, inputMode: 'decimal'});
-  time.onchange = () => send({seconds: time.valueAsNumber});
-  const back = make('input', {type: 'checkbox'});
-  back.onchange = () => send({go_back: back.checked});
-  const parts = [
-    choices('Servo', 'servo', [1, 2, 3], String),
-    slide('Gate closed', 'closed_angle', slider(-angle, angle, 1, 0), sideOf, moveTo('closed', 'closed_angle')),
-    slide('Gate open', 'open_angle', slider(-angle, angle, 1, 0), sideOf, moveTo('open', 'open_angle')),
-    choices('Motor', 'direction', ['backward', 'forward'], capital),
-    {row: make('label', {className: 'number'}, 'Motor time ', make('span', {}, time, ' seconds')), show() { time.value = script.seconds; }},
-    slide('Motor speed', 'speed', slider(slowest, 100, 5, 100), value => `${value}%`),
-    {row: make('label', {className: 'switch'}, back, ' Go back afterwards'), show() { back.checked = script.go_back; }},
-  ];
+  const turn = key => {
+    const size = make('input', {type: 'number', min: 5, max: 360, step: 1, inputMode: 'numeric'}), time = make('p', {className: 'muted'});
+    const sides = [-1, 1].map(side => named(button(side < 0 ? 'Left' : 'Right', () => send({[key]: side * Math.abs(bin[key])})), `${name}, turn to the ${sideOf(side)}`));
+    size.onchange = () => size.valueAsNumber > 0 ? send({[key]: Math.sign(bin[key]) * Math.round(size.valueAsNumber)}) : show();
+    return [
+      {row: make('div', {className: 'choice'}, make('span', {textContent: 'The disc turns'}), make('div', {}, ...sides)),
+        show() { sides.forEach((each, index) => pressed(each, sideOf(bin[key]) === ['left', 'right'][index])); }},
+      {row: make('label', {className: 'number'}, 'How far ', make('span', {}, size, ' degrees')), show() { size.value = Math.abs(bin[key]); }},
+      {row: time, show() {
+        const {full_turn, full_turn_speed} = state.settings;
+        time.textContent = full_turn ? `This takes ${inSeconds(Math.abs(bin[key]) / 360 * full_turn)} at ${full_turn_speed}% speed. Then the disc turns back to metal.`
+          : 'First measure the motor on the main page.';
+      }},
+    ];
+  };
+  const parts = kind === 'metal' ? [
+    angle('Lock (servo 3), locked', 'lock_closed', 3), angle('Lock (servo 3), unlocked', 'lock_open', 3),
+    angle('Door (servo 2), closed', 'door_closed', 2), angle('Door (servo 2), dropped', 'door_open', 2),
+    {row: make('p', {className: 'muted', textContent: 'Unlock the door before you drop it with Move here.'}), show() {}},
+  ] : turn(`${kind}_turn`);
   const show = () => parts.forEach(each => each.show());
-  const fields = make('fieldset', {}, ...parts.map(each => each.row),
-    named(button('Try this script', () => run('/api/station/try', {container: kind}), {className: 'try'}), `Try the ${kind} script`));
+  const fields = make('fieldset', {}, ...parts.map(each => each.row), button(`Try ${kind}`, () => run('/api/station/try', {container: kind}), {className: 'try'}));
   const element = make('div', {className: 'bin'}, make('div', {className: 'lid'}), make('div', {className: 'body'}, make('h3', {textContent: name}), fields));
   element.style.setProperty('--c', `var(--${kind})`);
   return {element, draw(usable) {
-    const newest = JSON.stringify(state.station.scripts[kind]);
-    if (newest !== shown && !saving && !element.querySelector('input:active')) { shown = newest; script = JSON.parse(newest); show(); }
+    const newest = JSON.stringify([SETTINGS[kind].map(key => state.station[key]), state.settings.full_turn, state.settings.full_turn_speed]);
+    if (newest !== shown && !saving && !element.querySelector('input:active')) { shown = newest; bin = {...state.station}; show(); }
     fields.disabled = !usable;
   }};
 }
 
 // ---------- drawing ----------
 function drawStation(chip) {
-  const {running, trying, step, kind, scripts} = state.station, busy = running || trying;
-  const [title, detail] = STEPS[step](kind, scripts[kind]);
+  const {running, trying, step} = state.station, busy = running || trying;
+  const [title, detail] = STEPS[step](state.station);
   $('step').textContent = trying ? `Trying: ${title.toLowerCase()}` : title;
   $('detail').textContent = detail;
-  $('steps').replaceChildren(...LIST.filter(([, steps]) => steps[0] !== 'back' || (kind ? scripts[kind].go_back : Object.values(scripts).some(script => script.go_back)))
-    .map(([text, steps]) => { const row = make('li', {textContent: text}); if (steps.includes(step)) row.setAttribute('aria-current', 'step'); return row; }));
+  $('steps').replaceChildren(...LIST.map(([text, steps]) => { const row = make('li', {textContent: text}); if (steps.includes(step)) row.setAttribute('aria-current', 'step'); return row; }));
   $('start').textContent = busy ? 'Stop' : 'Start';
   $('start').classList.toggle('stops', busy);
   $('start').disabled = !chip.connected;
@@ -99,11 +100,9 @@ function draw() {
     $('about').replaceChildren(...aboutItem(state.latest, 'Latest item', 'The photo and the answer will show up here.'));
   });
   for (const kind of Object.keys(NAMES)) {
-    if (!cards[kind]) $('scripts').append((cards[kind] = scriptCard(kind)).element);
+    if (!cards[kind]) $('scripts').append((cards[kind] = kindCard(kind)).element);
     cards[kind].draw(chip.connected && !busy);
   }
-  const servos = Object.values(station.scripts).map(script => script.servo);
-  $('same-servo').textContent = new Set(servos).size < 3 ? 'Some scripts use the same servo, so they open the same gate.' : '';
   $('stop').disabled = !chip.connected;
   notice(problem || station.problem || (state.model.problem ? `The model stopped with an error. ${state.model.problem}` : ''));
 }
